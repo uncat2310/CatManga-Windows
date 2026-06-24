@@ -1,17 +1,17 @@
 use tauri::Manager;
 
+mod bookmark;
+mod cache;
 mod commands;
 mod db;
-mod parser;
-mod cache;
-mod protocol;
-mod bookmark;
 mod error;
+mod parser;
+mod protocol;
 mod types;
 
+use cache::CacheState;
 use commands::{library, reader, settings};
 use db::{init_db, list_bookmarks};
-use cache::CacheState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

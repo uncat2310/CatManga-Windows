@@ -49,7 +49,11 @@ impl ComicParser for EpubParser {
             });
         }
 
-        let title = epub.metadata.title.clone().unwrap_or_else(|| title_from_path(path));
+        let title = epub
+            .metadata
+            .title
+            .clone()
+            .unwrap_or_else(|| title_from_path(path));
         let author = epub.metadata.author.clone();
 
         let comic = NewComic {
@@ -77,6 +81,9 @@ impl ComicParser for EpubParser {
             }
         }
 
-        Err(AppError::NotFound(format!("Page {} not found in EPUB", page_path)))
+        Err(AppError::NotFound(format!(
+            "Page {} not found in EPUB",
+            page_path
+        )))
     }
 }

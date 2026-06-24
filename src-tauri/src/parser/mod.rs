@@ -2,8 +2,8 @@ use crate::db::models::{NewComic, NewPage};
 use crate::error::AppError;
 use std::path::{Path, PathBuf};
 
-pub mod cbz;
 pub mod cbr;
+pub mod cbz;
 pub mod epub;
 pub mod folder;
 pub mod pdf;
@@ -75,7 +75,11 @@ pub fn detect_and_parse(path: &Path) -> Result<(ComicFormat, NewComic, Vec<NewPa
     Ok((format, comic, pages))
 }
 
-pub fn extract_page(format: ComicFormat, path: &Path, page_path: &str) -> Result<Vec<u8>, AppError> {
+pub fn extract_page(
+    format: ComicFormat,
+    path: &Path,
+    page_path: &str,
+) -> Result<Vec<u8>, AppError> {
     match format {
         ComicFormat::Cbz => cbz::CbzParser::extract_page(path, page_path),
         ComicFormat::Cbr => {
@@ -98,7 +102,7 @@ pub fn is_image_file(path: &Path) -> bool {
         .map(|e| e.to_lowercase());
     matches!(
         ext.as_deref(),
-        Some("jpg") | Some("jpeg") | Some("png") | Some("webp") | Some("gif") | Some("bmp") | Some("avif")
+        Some("jpg") | Some("jpeg") | Some("png") | Some("webp") | Some("gif") | Some("bmp")
     )
 }
 
@@ -118,4 +122,16 @@ pub fn title_from_path(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "Untitled".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_detection_matches_enabled_decoders() {
+        assert!(is_image_file(Path::new("001.jpg")));
+        assert!(is_image_file(Path::new("001.webp")));
+        assert!(!is_image_file(Path::new("001.avif")));
+    }
 }

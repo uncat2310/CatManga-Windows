@@ -48,7 +48,11 @@ function App() {
       )}
     >
       {readerComicId !== null ? (
-        <ReaderView comicId={readerComicId} onClose={closeReader} />
+        <ReaderView
+          comicId={readerComicId}
+          shortcutsEnabled={!settingsOpen}
+          onClose={closeReader}
+        />
       ) : (
         <LibraryGrid onOpenComic={openComic} />
       )}

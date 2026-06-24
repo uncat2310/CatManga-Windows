@@ -2,10 +2,7 @@ use tauri::http::{Request, Response};
 
 use crate::cache::CacheState;
 
-pub fn handle_manga_request(
-    request: Request<Vec<u8>>,
-    cache: CacheState,
-) -> Response<Vec<u8>> {
+pub fn handle_manga_request(request: Request<Vec<u8>>, cache: CacheState) -> Response<Vec<u8>> {
     let uri = request.uri().to_string();
     let parts: Vec<&str> = uri.trim_start_matches("manga://").split('/').collect();
 
@@ -14,7 +11,7 @@ pub fn handle_manga_request(
     } else if parts.len() >= 2 && parts[0] == "thumb" {
         format!("thumb:{}", parts[1])
     } else {
-            return plain_response(404, b"Not found".to_vec());
+        return plain_response(404, b"Not found".to_vec());
     };
 
     let mut c = match cache.0.lock() {

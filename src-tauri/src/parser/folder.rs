@@ -20,7 +20,11 @@ impl ComicParser for FolderParser {
 
         let mut pages = Vec::new();
         for (idx, file) in image_files.iter().enumerate() {
-            let relative = file.strip_prefix(path).unwrap_or(file).to_string_lossy().to_string();
+            let relative = file
+                .strip_prefix(path)
+                .unwrap_or(file)
+                .to_string_lossy()
+                .to_string();
             pages.push(NewPage {
                 index: idx as i64,
                 path: relative,

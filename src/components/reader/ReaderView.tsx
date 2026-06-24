@@ -8,10 +8,11 @@ import { cn } from "../../lib/utils";
 
 interface ReaderViewProps {
   comicId: number;
+  shortcutsEnabled?: boolean;
   onClose: () => void;
 }
 
-export function ReaderView({ comicId, onClose }: ReaderViewProps) {
+export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: ReaderViewProps) {
   const {
     session,
     uiVisible,
@@ -110,7 +111,7 @@ export function ReaderView({ comicId, onClose }: ReaderViewProps) {
     ]
   );
 
-  useKeyboardShortcuts(shortcuts, !!session);
+  useKeyboardShortcuts(shortcuts, !!session && shortcutsEnabled);
 
   // Touchpad / mouse wheel handling
   const handleWheel = useCallback(
@@ -134,12 +135,13 @@ export function ReaderView({ comicId, onClose }: ReaderViewProps) {
       if (!session || session.pages.length <= 1) return;
       resetHideTimer();
       const element = e.currentTarget;
-      const maxScroll = element.scrollHeight - element.clientHeight;
-      const ratio = maxScroll > 0 ? element.scrollTop / maxScroll : 0;
-      const page = Math.max(
-        0,
-        Math.min(session.pages.length - 1, Math.round(ratio * (session.pages.length - 1)))
-      );
+      const anchor = element.scrollTop + element.clientHeight * 0.35;
+      const page = Array.from(element.children).reduce((currentPage, child) => {
+        if (!(child instanceof HTMLElement)) return currentPage;
+        if (child.offsetTop > anchor) return currentPage;
+        const pageIndex = Number(child.dataset.pageIndex);
+        return Number.isFinite(pageIndex) ? pageIndex : currentPage;
+      }, 0);
       if (page === session.currentPage) return;
       if (webtoonProgressTimerRef.current) clearTimeout(webtoonProgressTimerRef.current);
       webtoonProgressTimerRef.current = setTimeout(() => {

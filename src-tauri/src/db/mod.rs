@@ -1,4 +1,4 @@
-use rusqlite::{params, params_from_iter, types::Value, Connection};
+use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -39,9 +39,12 @@ pub fn get_comics(db: &DbState, filter: ComicFilter) -> Result<Vec<Comic>, AppEr
     }
 
     match filter.status.as_deref() {
-        Some("reading") => conditions.push("last_read_at IS NOT NULL AND current_page < page_count - 1"),
+        Some("reading") => {
+            conditions.push("last_read_at IS NOT NULL AND current_page < page_count - 1")
+        }
         Some("unread") => conditions.push("last_read_at IS NULL"),
-        Some("finished") => conditions.push("last_read_at IS NOT NULL AND page_count > 0 AND current_page >= page_count - 1"),
+        Some("finished") => conditions
+            .push("last_read_at IS NOT NULL AND page_count > 0 AND current_page >= page_count - 1"),
         Some("favorite") => conditions.push("is_favorite = 1"),
         _ => {}
     }
@@ -53,7 +56,11 @@ pub fn get_comics(db: &DbState, filter: ComicFilter) -> Result<Vec<Comic>, AppEr
         Some("progress") => "CASE WHEN page_count > 0 AND last_read_at IS NOT NULL THEN CAST(current_page + 1 AS REAL) / page_count ELSE 0 END",
         _ => "created_at",
     };
-    let sort_order = if filter.sort_order.as_deref() == Some("asc") { "ASC" } else { "DESC" };
+    let sort_order = if filter.sort_order.as_deref() == Some("asc") {
+        "ASC"
+    } else {
+        "DESC"
+    };
 
     let where_clause = if conditions.is_empty() {
         "1 = 1".to_string()
@@ -99,30 +106,34 @@ pub fn get_comic(db: &DbState, id: i64) -> Result<Comic, AppError> {
     let mut stmt = conn.prepare(
         "SELECT id, title, author, description, cover_path, file_path, format, page_count, current_page, is_manga, is_favorite, created_at, updated_at, last_read_at FROM comics WHERE id = ?1"
     )?;
-    let comic = stmt.query_row([id], |row| {
-        Ok(Comic {
-            id: row.get(0)?,
-            title: row.get(1)?,
-            author: row.get(2)?,
-            description: row.get(3)?,
-            cover_path: row.get(4)?,
-            file_path: row.get(5)?,
-            format: row.get(6)?,
-            page_count: row.get(7)?,
-            current_page: row.get(8)?,
-            is_manga: row.get(9)?,
-            is_favorite: row.get(10)?,
-            created_at: row.get(11)?,
-            updated_at: row.get(12)?,
-            last_read_at: row.get(13)?,
+    let comic = stmt
+        .query_row([id], |row| {
+            Ok(Comic {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                author: row.get(2)?,
+                description: row.get(3)?,
+                cover_path: row.get(4)?,
+                file_path: row.get(5)?,
+                format: row.get(6)?,
+                page_count: row.get(7)?,
+                current_page: row.get(8)?,
+                is_manga: row.get(9)?,
+                is_favorite: row.get(10)?,
+                created_at: row.get(11)?,
+                updated_at: row.get(12)?,
+                last_read_at: row.get(13)?,
+            })
         })
-    }).map_err(|_| AppError::NotFound(format!("Comic {} not found", id)))?;
+        .map_err(|_| AppError::NotFound(format!("Comic {} not found", id)))?;
     Ok(comic)
 }
 
 pub fn get_pages(db: &DbState, comic_id: i64) -> Result<Vec<Page>, AppError> {
     let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
-    let mut stmt = conn.prepare("SELECT id, comic_id, idx, path, width, height FROM pages WHERE comic_id = ?1 ORDER BY idx")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, comic_id, idx, path, width, height FROM pages WHERE comic_id = ?1 ORDER BY idx",
+    )?;
     let rows = stmt.query_map([comic_id], |row| {
         Ok(Page {
             id: row.get(0)?,
@@ -167,10 +178,16 @@ pub fn insert_comic_with_pages(
 
     {
         let mut stmt = tx.prepare(
-            "INSERT INTO pages (comic_id, idx, path, width, height) VALUES (?1, ?2, ?3, ?4, ?5)"
+            "INSERT INTO pages (comic_id, idx, path, width, height) VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
         for page in pages {
-            stmt.execute(params![comic_id, page.index, page.path, page.width, page.height])?;
+            stmt.execute(params![
+                comic_id,
+                page.index,
+                page.path,
+                page.width,
+                page.height
+            ])?;
         }
     }
 
@@ -187,7 +204,8 @@ pub fn insert_comic_with_pages(
 
 pub fn list_bookmarks(db: &DbState) -> Result<Vec<(i64, Vec<u8>)>, AppError> {
     let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
-    let mut stmt = conn.prepare("SELECT id, bookmark_data FROM comics WHERE bookmark_data IS NOT NULL")?;
+    let mut stmt =
+        conn.prepare("SELECT id, bookmark_data FROM comics WHERE bookmark_data IS NOT NULL")?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<usize, i64>(0)?, row.get::<usize, Vec<u8>>(1)?))
     })?;
@@ -235,4 +253,125 @@ pub fn comic_exists_by_path(db: &DbState, path: &str) -> Result<bool, AppError> 
         |row| row.get(0),
     )?;
     Ok(count > 0)
+}
+
+pub fn get_setting_i64(
+    db: &DbState,
+    key: &str,
+    default: i64,
+    min: i64,
+    max: i64,
+) -> Result<i64, AppError> {
+    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let value = conn
+        .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+            row.get::<usize, String>(0)
+        })
+        .optional()?;
+    let parsed = value
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(default);
+    Ok(parsed.clamp(min, max))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_db() -> DbState {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        migrations::run_migrations(&conn).expect("run migrations");
+        Arc::new(Mutex::new(conn))
+    }
+
+    fn test_comic(page_count: i64) -> NewComic {
+        NewComic {
+            title: "Test Comic".to_string(),
+            author: None,
+            description: None,
+            cover_path: Some("0.jpg".to_string()),
+            file_path: "/tmp/test.cbz".to_string(),
+            format: "cbz".to_string(),
+            page_count,
+            is_manga: false,
+            bookmark_data: None,
+        }
+    }
+
+    fn test_pages(page_count: i64) -> Vec<NewPage> {
+        (0..page_count)
+            .map(|index| NewPage {
+                index,
+                path: format!("{index}.jpg"),
+                width: None,
+                height: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn comic_status_filters_use_zero_based_progress() {
+        let db = test_db();
+        let comic_id = insert_comic_with_pages(&db, &test_comic(3), &test_pages(3), None)
+            .expect("insert comic");
+
+        assert_eq!(
+            get_comics(
+                &db,
+                ComicFilter {
+                    status: Some("unread".to_string()),
+                    ..Default::default()
+                }
+            )
+            .expect("list unread")
+            .len(),
+            1
+        );
+
+        update_progress(&db, comic_id, 0).expect("mark reading");
+        assert_eq!(
+            get_comics(
+                &db,
+                ComicFilter {
+                    status: Some("reading".to_string()),
+                    ..Default::default()
+                }
+            )
+            .expect("list reading")
+            .len(),
+            1
+        );
+
+        update_progress(&db, comic_id, 2).expect("mark finished");
+        assert_eq!(
+            get_comics(
+                &db,
+                ComicFilter {
+                    status: Some("finished".to_string()),
+                    ..Default::default()
+                }
+            )
+            .expect("list finished")
+            .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn settings_numbers_are_clamped_when_read_from_db() {
+        let db = test_db();
+        {
+            let conn = db.lock().expect("lock db");
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('thumbnailSize', '9999')",
+                [],
+            )
+            .expect("insert setting");
+        }
+
+        assert_eq!(
+            get_setting_i64(&db, "thumbnailSize", 300, 96, 1024).expect("read setting"),
+            1024
+        );
+    }
 }

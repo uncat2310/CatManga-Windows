@@ -1,9 +1,10 @@
-use rusqlite::Connection;
 use crate::error::AppError;
+use rusqlite::Connection;
 
-const MIGRATIONS: [&[(u32, &str)]; 1] = [
-    &[
-        (1, r#"
+const MIGRATIONS: [&[(u32, &str)]; 1] = [&[
+    (
+        1,
+        r#"
             CREATE TABLE IF NOT EXISTS comics (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
@@ -23,8 +24,11 @@ const MIGRATIONS: [&[(u32, &str)]; 1] = [
 
             CREATE INDEX IF NOT EXISTS idx_comics_path ON comics(file_path);
             CREATE INDEX IF NOT EXISTS idx_comics_updated ON comics(updated_at);
-        "#),
-        (2, r#"
+        "#,
+    ),
+    (
+        2,
+        r#"
             CREATE TABLE IF NOT EXISTS pages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 comic_id INTEGER NOT NULL,
@@ -36,8 +40,11 @@ const MIGRATIONS: [&[(u32, &str)]; 1] = [
             );
 
             CREATE INDEX IF NOT EXISTS idx_pages_comic ON pages(comic_id, idx);
-        "#),
-        (3, r#"
+        "#,
+    ),
+    (
+        3,
+        r#"
             CREATE TABLE IF NOT EXISTS collections (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE,
@@ -51,18 +58,24 @@ const MIGRATIONS: [&[(u32, &str)]; 1] = [
                 FOREIGN KEY (comic_id) REFERENCES comics(id) ON DELETE CASCADE,
                 FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE
             );
-        "#),
-        (4, r#"
+        "#,
+    ),
+    (
+        4,
+        r#"
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
-        "#),
-        (5, r#"
+        "#,
+    ),
+    (
+        5,
+        r#"
             ALTER TABLE comics ADD COLUMN bookmark_data BLOB;
-        "#),
-    ],
-];
+        "#,
+    ),
+]];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), AppError> {
     conn.execute(
@@ -81,10 +94,7 @@ pub fn run_migrations(conn: &Connection) -> Result<(), AppError> {
             )?;
             if applied == 0 {
                 conn.execute_batch(sql)?;
-                conn.execute(
-                    "INSERT INTO _migrations (version) VALUES (?1)",
-                    [*version],
-                )?;
+                conn.execute("INSERT INTO _migrations (version) VALUES (?1)", [*version])?;
             }
         }
     }

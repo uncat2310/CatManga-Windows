@@ -14,14 +14,17 @@ impl ComicParser for CbrParser {
 
         let mut image_entries: Vec<String> = Vec::new();
         for entry in archive {
-            let header = entry.map_err(|e| AppError::Parse(format!("RAR listing error: {:?}", e)))?;
+            let header =
+                entry.map_err(|e| AppError::Parse(format!("RAR listing error: {:?}", e)))?;
             if is_image_file(&header.filename) {
                 image_entries.push(header.filename.to_string_lossy().to_string());
             }
         }
 
         if image_entries.is_empty() {
-            return Err(AppError::Parse("No images found in CBR archive".to_string()));
+            return Err(AppError::Parse(
+                "No images found in CBR archive".to_string(),
+            ));
         }
 
         natural_sort_strings(&mut image_entries);
@@ -75,6 +78,9 @@ impl ComicParser for CbrParser {
             }
         }
 
-        Err(AppError::NotFound(format!("Page {} not found in CBR", page_path)))
+        Err(AppError::NotFound(format!(
+            "Page {} not found in CBR",
+            page_path
+        )))
     }
 }

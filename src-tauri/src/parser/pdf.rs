@@ -11,9 +11,8 @@ use crate::parser::{title_from_path, ComicParser};
 fn init_pdfium() -> Result<Pdfium, AppError> {
     if let Ok(lib_path) = std::env::var("PDFIUM_LIBRARY_PATH") {
         if std::path::Path::new(&lib_path).exists() {
-            let bindings = Pdfium::bind_to_library(&lib_path).map_err(|e| {
-                AppError::Parse(format!("Failed to bind bundled Pdfium: {}", e))
-            })?;
+            let bindings = Pdfium::bind_to_library(&lib_path)
+                .map_err(|e| AppError::Parse(format!("Failed to bind bundled Pdfium: {}", e)))?;
             return Ok(Pdfium::new(bindings));
         }
     }
@@ -31,9 +30,9 @@ pub struct PdfParser;
 impl ComicParser for PdfParser {
     fn parse(path: &Path) -> Result<(NewComic, Vec<NewPage>), AppError> {
         let pdfium = init_pdfium()?;
-        let document = pdfium.load_pdf_from_file(path, None).map_err(|e| {
-            AppError::Parse(format!("Failed to load PDF: {}", e))
-        })?;
+        let document = pdfium
+            .load_pdf_from_file(path, None)
+            .map_err(|e| AppError::Parse(format!("Failed to load PDF: {}", e)))?;
 
         let pages = document.pages();
         let page_count = pages.len();
@@ -71,14 +70,17 @@ impl ComicParser for PdfParser {
     }
 
     fn extract_page(path: &Path, page_path: &str) -> Result<Vec<u8>, AppError> {
-        let page_index: u16 = page_path
+        let page_index: usize = page_path
             .parse()
             .map_err(|_| AppError::InvalidPage(format!("Invalid PDF page index: {}", page_path)))?;
+        let page_index = u16::try_from(page_index).map_err(|_| {
+            AppError::InvalidPage(format!("PDF page index is too large: {}", page_path))
+        })?;
 
         let pdfium = init_pdfium()?;
-        let document = pdfium.load_pdf_from_file(path, None).map_err(|e| {
-            AppError::Parse(format!("Failed to load PDF: {}", e))
-        })?;
+        let document = pdfium
+            .load_pdf_from_file(path, None)
+            .map_err(|e| AppError::Parse(format!("Failed to load PDF: {}", e)))?;
 
         let page = document
             .pages()

@@ -9,6 +9,8 @@ export function useKeyboardShortcuts(shortcuts: ShortcutMap, enabled = true) {
     if (!enabled) return;
 
     const handler = (e: KeyboardEvent) => {
+      if (shouldIgnoreShortcut(e.target)) return;
+
       const key = e.key;
       const modifiers: string[] = [];
       if (e.metaKey) modifiers.push("meta");
@@ -27,4 +29,11 @@ export function useKeyboardShortcuts(shortcuts: ShortcutMap, enabled = true) {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [shortcuts, enabled]);
+}
+
+function shouldIgnoreShortcut(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  return Boolean(
+    target.closest("input, textarea, select, button, [contenteditable='true'], [role='textbox']")
+  );
 }

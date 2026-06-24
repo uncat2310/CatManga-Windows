@@ -30,7 +30,7 @@ pub struct Page {
     pub height: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComicFilter {
     pub query: Option<String>,
@@ -43,12 +43,12 @@ pub struct ComicFilter {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
-    pub theme: String,         // dark | light | system
-    pub reader_mode: String,   // single | double | webtoon
-    pub fit_mode: String,      // fitPage | fitWidth | fitHeight | original
-    pub direction: String,     // ltr | rtl
-    pub background: String,    // black | dark | white
-    pub ui_hide_delay: i64,    // ms
+    pub theme: String,       // dark | light | system
+    pub reader_mode: String, // single | double | webtoon
+    pub fit_mode: String,    // fitPage | fitWidth | fitHeight | original
+    pub direction: String,   // ltr | rtl
+    pub background: String,  // black | dark | white
+    pub ui_hide_delay: i64,  // ms
     pub preload_pages: i64,
     pub thumbnail_size: i64,
 }

@@ -4,9 +4,7 @@ use crate::error::AppError;
 
 #[cfg(target_os = "macos")]
 pub fn create_bookmark(path: &Path) -> Result<Vec<u8>, AppError> {
-    use objc2_foundation::{
-        NSURL, NSURLBookmarkCreationOptions,
-    };
+    use objc2_foundation::{NSURLBookmarkCreationOptions, NSURL};
 
     let url = NSURL::from_file_path(path)
         .or_else(|| NSURL::from_directory_path(path))
@@ -16,7 +14,9 @@ pub fn create_bookmark(path: &Path) -> Result<Vec<u8>, AppError> {
         | NSURLBookmarkCreationOptions::SecurityScopeAllowOnlyReadAccess;
 
     let data = url
-        .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(options, None, None)
+        .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+            options, None, None,
+        )
         .map_err(|e| AppError::Internal(format!("Failed to create bookmark: {}", e)))?;
 
     Ok(data.to_vec())
@@ -29,10 +29,8 @@ pub fn create_bookmark(_path: &Path) -> Result<Vec<u8>, AppError> {
 
 #[cfg(target_os = "macos")]
 pub fn resolve_bookmark(data: &[u8]) -> Result<PathBuf, AppError> {
-    use objc2_foundation::{
-        NSData, NSURL, NSURLBookmarkResolutionOptions,
-    };
     use objc2::runtime::Bool;
+    use objc2_foundation::{NSData, NSURLBookmarkResolutionOptions, NSURL};
 
     let ns_data = NSData::with_bytes(data);
     let options = NSURLBookmarkResolutionOptions::WithSecurityScope;
@@ -67,5 +65,7 @@ pub fn resolve_bookmark(data: &[u8]) -> Result<PathBuf, AppError> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn resolve_bookmark(_data: &[u8]) -> Result<PathBuf, AppError> {
-    Err(AppError::Internal("Bookmarks are only supported on macOS".to_string()))
+    Err(AppError::Internal(
+        "Bookmarks are only supported on macOS".to_string(),
+    ))
 }

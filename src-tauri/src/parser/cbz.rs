@@ -25,7 +25,9 @@ impl ComicParser for CbzParser {
         }
 
         if image_entries.is_empty() {
-            return Err(AppError::Parse("No images found in CBZ archive".to_string()));
+            return Err(AppError::Parse(
+                "No images found in CBZ archive".to_string(),
+            ));
         }
 
         natural_sort_strings(&mut image_entries);

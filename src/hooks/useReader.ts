@@ -11,12 +11,35 @@ export function useReader() {
   const [loading, setLoading] = useAtom(readerLoadingAtom);
   const [error, setError] = useAtom(readerErrorAtom);
   const { settings } = useSettings();
+  const settingsRef = useRef(settings);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            readingMode: settings.readerMode,
+            direction: prev.comic.isManga ? "rtl" : settings.direction,
+            fitMode: settings.fitMode,
+            background: settings.background,
+          }
+        : prev
+    );
+  }, [
+    setSession,
+    settings.background,
+    settings.direction,
+    settings.fitMode,
+    settings.readerMode,
+  ]);
 
   const openComic = useCallback(async (comicId: number) => {
     setLoading(true);
     setError(null);
     try {
+      const currentSettings = settingsRef.current;
       const response = await getComic(comicId);
       const currentPage = Math.max(
         0,
@@ -26,14 +49,14 @@ export function useReader() {
         comic: response.comic,
         pages: response.pages,
         currentPage,
-        readingMode: settings.readerMode,
-        direction: response.comic.isManga ? "rtl" : settings.direction,
-        fitMode: settings.fitMode,
+        readingMode: currentSettings.readerMode,
+        direction: response.comic.isManga ? "rtl" : currentSettings.direction,
+        fitMode: currentSettings.fitMode,
         zoom: 1,
-        background: settings.background,
+        background: currentSettings.background,
       });
       await updateReadingProgress(response.comic.id, currentPage);
-      await preloadPages(response.comic.id, response.pages, currentPage, settings.preloadPages);
+      await preloadPages(response.comic.id, response.pages, currentPage, currentSettings.preloadPages);
     } catch (err) {
       setSession(null);
       setError(formatError(err));
@@ -44,11 +67,6 @@ export function useReader() {
     setError,
     setLoading,
     setSession,
-    settings.background,
-    settings.direction,
-    settings.fitMode,
-    settings.preloadPages,
-    settings.readerMode,
   ]);
 
   const closeComic = useCallback(() => {
