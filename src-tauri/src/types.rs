@@ -1,0 +1,83 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comic {
+    pub id: i64,
+    pub title: String,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub cover_path: Option<String>,
+    pub file_path: String,
+    pub format: String,
+    pub page_count: i64,
+    pub current_page: i64,
+    pub is_manga: bool,
+    pub is_favorite: bool,
+    pub created_at: String,
+    pub updated_at: String,
+    pub last_read_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub id: i64,
+    pub comic_id: i64,
+    pub index: i64,
+    pub path: String,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComicFilter {
+    pub query: Option<String>,
+    pub collection_id: Option<i64>,
+    pub status: Option<String>, // all | reading | unread | finished | favorite
+    pub sort_by: Option<String>, // title | added | updated | last_read | progress
+    pub sort_order: Option<String>, // asc | desc
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub theme: String,         // dark | light | system
+    pub reader_mode: String,   // single | double | webtoon
+    pub fit_mode: String,      // fitPage | fitWidth | fitHeight | original
+    pub direction: String,     // ltr | rtl
+    pub background: String,    // black | dark | white
+    pub ui_hide_delay: i64,    // ms
+    pub preload_pages: i64,
+    pub thumbnail_size: i64,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme: "dark".to_string(),
+            reader_mode: "single".to_string(),
+            fit_mode: "fitWidth".to_string(),
+            direction: "ltr".to_string(),
+            background: "black".to_string(),
+            ui_hide_delay: 3000,
+            preload_pages: 3,
+            thumbnail_size: 300,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddComicRequest {
+    pub path: String,
+    pub collection_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenComicResponse {
+    pub comic: Comic,
+    pub pages: Vec<Page>,
+}
