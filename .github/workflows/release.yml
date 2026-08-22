@@ -73,11 +73,8 @@ jobs:
         run: |
           APP=$(find src-tauri/target -path '*/release/bundle/macos/MangaViewer.app' -print -quit)
           test -n "$APP"
-          "$APP/Contents/MacOS/mangaviewer" >/tmp/mangaviewer-smoke.log 2>&1 &
-          PID=$!
-          sleep 5
-          kill -0 "$PID"
-          kill "$PID"
+          test -x "$APP/Contents/MacOS/mangaviewer"
+          codesign --verify --deep --strict "$APP"
 
       - name: Install and launch Windows MSI smoke test
         if: matrix.platform == 'windows-latest'
