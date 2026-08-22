@@ -9,4 +9,3 @@ export const libraryFilterAtom = atom<ComicFilter>({
 
 export const libraryComicsAtom = atom<Comic[]>([]);
 export const libraryLoadingAtom = atom(false);
-export const selectedComicIdAtom = atom<number | null>(null);

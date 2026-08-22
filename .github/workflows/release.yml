@@ -14,8 +14,6 @@ jobs:
         include:
           - platform: macos-latest
             args: '--target aarch64-apple-darwin'
-          - platform: macos-latest
-            args: '--target x86_64-apple-darwin'
           - platform: windows-latest
             args: '--target x86_64-pc-windows-msvc'
 
@@ -38,14 +36,13 @@ jobs:
         with:
           targets: |
             aarch64-apple-darwin
-            x86_64-apple-darwin
             x86_64-pc-windows-msvc
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build frontend
-        run: pnpm build
+      - name: Verify source and native resources
+        run: pnpm check:all && pnpm release:check
 
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
@@ -58,3 +55,37 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Verify installer artifact
+        run: pnpm release:bundle-check
+
+      - name: Launch macOS app smoke test
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        run: |
+          APP=$(find src-tauri/target -path '*/release/bundle/macos/MangaViewer.app' -print -quit)
+          test -n "$APP"
+          "$APP/Contents/MacOS/mangaviewer" >/tmp/mangaviewer-smoke.log 2>&1 &
+          PID=$!
+          sleep 5
+          kill -0 "$PID"
+          kill "$PID"
+
+      - name: Install and launch Windows MSI smoke test
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem -Path "src-tauri/target" -Recurse -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { throw "MSI artifact not found" }
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "MSI install failed with exit code $($install.ExitCode)" }
+          $candidates = @(
+            "$env:ProgramFiles\MangaViewer\mangaviewer.exe",
+            "$env:LOCALAPPDATA\MangaViewer\mangaviewer.exe"
+          )
+          $executable = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $executable) { throw "Installed MangaViewer executable not found" }
+          $app = Start-Process -FilePath $executable -PassThru
+          Start-Sleep -Seconds 5
+          if ($app.HasExited -and $app.ExitCode -ne 0) { throw "MangaViewer exited with code $($app.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }

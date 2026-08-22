@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use crate::error::AppError;
 use crate::types::AppSettings;
@@ -52,8 +53,10 @@ pub async fn get_settings(db: State<'_, DbState>) -> Result<AppSettings, AppErro
 #[tauri::command]
 pub async fn save_settings(db: State<'_, DbState>, settings: AppSettings) -> Result<(), AppError> {
     let settings = normalize_settings(settings);
-    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
-    let mut stmt = conn.prepare(
+    let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let thumbnail_size_value = settings.thumbnail_size.to_string();
+    let tx = conn.transaction()?;
+    let mut stmt = tx.prepare(
         "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
     )?;
     stmt.execute(["theme", &settings.theme])?;
@@ -63,8 +66,15 @@ pub async fn save_settings(db: State<'_, DbState>, settings: AppSettings) -> Res
     stmt.execute(["background", &settings.background])?;
     stmt.execute(["uiHideDelay", &settings.ui_hide_delay.to_string()])?;
     stmt.execute(["preloadPages", &settings.preload_pages.to_string()])?;
-    stmt.execute(["thumbnailSize", &settings.thumbnail_size.to_string()])?;
+    stmt.execute(["thumbnailSize", &thumbnail_size_value])?;
+    drop(stmt);
+    tx.commit()?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn backup_library(db: State<'_, DbState>, path: String) -> Result<(), AppError> {
+    crate::db::backup_database(&db, &PathBuf::from(path))
 }
 
 fn normalize_settings(mut settings: AppSettings) -> AppSettings {

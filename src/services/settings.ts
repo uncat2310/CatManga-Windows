@@ -8,3 +8,7 @@ export async function getSettings(): Promise<AppSettings> {
 export async function saveSettings(settings: AppSettings): Promise<void> {
   return invoke("save_settings", { settings });
 }
+
+export async function backupLibrary(path: string): Promise<void> {
+  return invoke("backup_library", { path });
+}

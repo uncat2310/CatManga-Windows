@@ -9,6 +9,8 @@ pub struct NewComic {
     pub page_count: i64,
     pub is_manga: bool,
     pub bookmark_data: Option<Vec<u8>>,
+    pub tags: Vec<String>,
+    pub content_fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone)]

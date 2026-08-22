@@ -1,5 +1,5 @@
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::ImageFormat;
 use pdfium_render::prelude::*;
@@ -9,12 +9,10 @@ use crate::error::AppError;
 use crate::parser::{title_from_path, ComicParser};
 
 fn init_pdfium() -> Result<Pdfium, AppError> {
-    if let Ok(lib_path) = std::env::var("PDFIUM_LIBRARY_PATH") {
-        if std::path::Path::new(&lib_path).exists() {
-            let bindings = Pdfium::bind_to_library(&lib_path)
-                .map_err(|e| AppError::Parse(format!("Failed to bind bundled Pdfium: {}", e)))?;
-            return Ok(Pdfium::new(bindings));
-        }
+    if let Some(lib_path) = bundled_pdfium_path() {
+        let bindings = Pdfium::bind_to_library(&lib_path)
+            .map_err(|e| AppError::Parse(format!("Failed to bind bundled Pdfium: {}", e)))?;
+        return Ok(Pdfium::new(bindings));
     }
     let bindings = Pdfium::bind_to_system_library().map_err(|e| {
         AppError::Parse(format!(
@@ -23,6 +21,33 @@ fn init_pdfium() -> Result<Pdfium, AppError> {
         ))
     })?;
     Ok(Pdfium::new(bindings))
+}
+
+fn bundled_pdfium_path() -> Option<PathBuf> {
+    let configured_path = std::env::var_os("PDFIUM_LIBRARY_PATH").map(PathBuf::from);
+    if configured_path.as_ref().is_some_and(|path| path.exists()) {
+        return configured_path;
+    }
+
+    // The Tauri setup configures this path in packaged apps. This fallback lets
+    // local commands and integration tests use the same checked-in library.
+    #[cfg(target_os = "macos")]
+    let development_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("macos")
+        .join("libpdfium.dylib");
+    #[cfg(target_os = "windows")]
+    let development_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("windows")
+        .join("pdfium.dll");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let development_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("linux")
+        .join("libpdfium.so");
+
+    development_path.exists().then_some(development_path)
 }
 
 pub struct PdfParser;
@@ -64,6 +89,8 @@ impl ComicParser for PdfParser {
             page_count: page_count as i64,
             is_manga: false,
             bookmark_data: None,
+            tags: Vec::new(),
+            content_fingerprint: None,
         };
 
         Ok((comic, page_list))

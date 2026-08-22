@@ -1,0 +1,178 @@
+import type { ReactNode } from "react";
+import { Provider, createStore } from "jotai";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppSettings, Comic, OpenComicResponse, Page } from "../types";
+import { readerErrorAtom } from "../state/readerAtom";
+import { defaultSettings, settingsAtom } from "../state/settingsAtom";
+import { useReader } from "./useReader";
+
+const mocks = vi.hoisted(() => ({
+  getComic: vi.fn(),
+  updateReadingProgress: vi.fn(),
+  getPageImage: vi.fn(),
+}));
+
+vi.mock("../services/library", () => ({
+  getComic: mocks.getComic,
+  updateReadingProgress: mocks.updateReadingProgress,
+}));
+
+vi.mock("../services/reader", () => ({
+  getPageImage: mocks.getPageImage,
+}));
+
+function comic(id: number): Comic {
+  return {
+    id,
+    title: `Comic ${id}`,
+    author: null,
+    description: null,
+    coverPath: null,
+    filePath: `/tmp/${id}.cbz`,
+    format: "cbz",
+    pageCount: 3,
+    currentPage: 0,
+    isManga: false,
+    isFavorite: false,
+    createdAt: "2026-01-01",
+    updatedAt: "2026-01-01",
+    lastReadAt: null,
+    isAvailable: true,
+    availabilityError: null,
+    tags: [],
+  };
+}
+
+function response(id: number): OpenComicResponse {
+  const pages: Page[] = [0, 1, 2].map((index) => ({
+    id: id * 10 + index,
+    comicId: id,
+    index,
+    path: `${index}.jpg`,
+    width: null,
+    height: null,
+  }));
+  return { comic: comic(id), pages };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+function wrapper(settings: Partial<AppSettings> = {}) {
+  const store = createStore();
+  store.set(settingsAtom, {
+    ...defaultSettings,
+    preloadPages: 0,
+    uiHideDelay: 60_000,
+    ...settings,
+  });
+  return {
+    store,
+    Wrapper: ({ children }: { children: ReactNode }) => <Provider store={store}>{children}</Provider>,
+  };
+}
+
+describe("useReader", () => {
+  beforeEach(() => {
+    mocks.getComic.mockReset();
+    mocks.updateReadingProgress.mockReset().mockResolvedValue(undefined);
+    mocks.getPageImage.mockReset().mockResolvedValue("manga://page");
+  });
+
+  it("ignores a stale open response", async () => {
+    const first = deferred<OpenComicResponse>();
+    const second = deferred<OpenComicResponse>();
+    mocks.getComic.mockImplementation((id: number) => (id === 1 ? first.promise : second.promise));
+    const { Wrapper } = wrapper();
+    const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
+
+    let firstOpen!: Promise<void>;
+    let secondOpen!: Promise<void>;
+    act(() => {
+      firstOpen = result.current.openComic(1);
+      secondOpen = result.current.openComic(2);
+    });
+    second.resolve(response(2));
+    await act(async () => secondOpen);
+    expect(result.current.session?.comic.id).toBe(2);
+
+    first.resolve(response(1));
+    await act(async () => firstOpen);
+    expect(result.current.session?.comic.id).toBe(2);
+  });
+
+  it("opens new comics as a double-page, fit-to-page reader by default", async () => {
+    mocks.getComic.mockResolvedValue(response(1));
+    const { Wrapper } = wrapper();
+    const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
+
+    await act(async () => result.current.openComic(1));
+
+    expect(result.current.session).toMatchObject({
+      readingMode: "double",
+      fitMode: "fitPage",
+    });
+  });
+
+  it("does not let an older progress failure overwrite a newer success", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.getComic.mockResolvedValue(response(1));
+      const { store, Wrapper } = wrapper();
+      const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
+      await act(async () => result.current.openComic(1));
+      mocks.updateReadingProgress.mockReset();
+
+      const oldWrite = deferred<void>();
+      const newWrite = deferred<void>();
+      mocks.updateReadingProgress
+        .mockImplementationOnce(() => oldWrite.promise)
+        .mockImplementationOnce(() => newWrite.promise);
+
+      act(() => result.current.goToPage(1));
+      act(() => vi.advanceTimersByTime(250));
+      expect(mocks.updateReadingProgress).toHaveBeenCalledWith(1, 1);
+
+      act(() => result.current.goToPage(2));
+      act(() => vi.advanceTimersByTime(250));
+      expect(mocks.updateReadingProgress).toHaveBeenLastCalledWith(1, 2);
+
+      newWrite.resolve();
+      await act(async () => Promise.resolve());
+      oldWrite.reject(new Error("old failure"));
+      await act(async () => Promise.resolve());
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(store.get(readerErrorAtom)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the cover single before advancing through double-page spreads", async () => {
+    mocks.getComic.mockResolvedValue(response(1));
+    const { Wrapper } = wrapper({ readerMode: "double" });
+    const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
+    await act(async () => result.current.openComic(1));
+
+    expect(result.current.session?.currentPage).toBe(0);
+    act(() => result.current.nextPage());
+    expect(result.current.session?.currentPage).toBe(1);
+
+    act(() => result.current.nextPage());
+    expect(result.current.session?.currentPage).toBe(1);
+    act(() => result.current.prevPage());
+    expect(result.current.session?.currentPage).toBe(0);
+  });
+});

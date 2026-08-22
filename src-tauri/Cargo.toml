@@ -16,18 +16,15 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 thiserror = "2"
-anyhow = "1"
-tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
-chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync"] }
 zip = "2"
 unrar = "0.5"
-epub-parser = "0.3"
+quick-xml = "0.39"
 pdfium-render = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 natord = "1.0"
-rusqlite = { version = "0.32", features = ["bundled", "chrono"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

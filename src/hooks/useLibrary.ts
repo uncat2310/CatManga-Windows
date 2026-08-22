@@ -1,31 +1,123 @@
 import { useAtom } from "jotai";
-import { useCallback, useEffect, useState } from "react";
-import { listComics, addComic, removeComic, setFavorite } from "../services/library";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  addComic,
+  cancelLibraryRefresh,
+  listComics,
+  refreshLibrary,
+  removeComic,
+  setFavorite,
+} from "../services/library";
 import { libraryComicsAtom, libraryFilterAtom, libraryLoadingAtom } from "../state/libraryAtom";
 import { confirm, open as openDialog } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { LibraryScanProgress } from "../types";
+
+const IMPORT_CONCURRENCY = 2;
 
 export function useLibrary() {
   const [comics, setComics] = useAtom(libraryComicsAtom);
   const [filter, setFilter] = useAtom(libraryFilterAtom);
   const [loading, setLoading] = useAtom(libraryLoadingAtom);
   const [error, setError] = useState<string | null>(null);
+  const [importProgress, setImportProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [scanProgress, setScanProgress] = useState<LibraryScanProgress | null>(null);
+  const refreshRequestRef = useRef(0);
+  const initialRefreshRef = useRef(false);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (foreground = true, checkAvailability = true) => {
+    const requestId = ++refreshRequestRef.current;
+    if (foreground) setLoading(true);
     setError(null);
     try {
-      const result = await listComics(filter);
+      if (checkAvailability) {
+        setScanProgress({ completed: 0, total: 0 });
+        await refreshLibrary();
+      }
+      const result = await listComics(filterRef.current);
+      if (refreshRequestRef.current !== requestId) return;
       setComics(result);
     } catch (err) {
-      setError(formatError(err));
+      if (refreshRequestRef.current === requestId) setError(formatError(err));
     } finally {
-      setLoading(false);
+      if (checkAvailability && refreshRequestRef.current === requestId) setScanProgress(null);
+      if (foreground && refreshRequestRef.current === requestId) setLoading(false);
     }
-  }, [filter, setComics, setLoading]);
+  }, [setComics, setLoading]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (!isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void listen<LibraryScanProgress>("library-scan-progress", (event) => {
+      if (!cancelled) setScanProgress(event.payload);
+    }).then((stopListening) => {
+      if (cancelled) stopListening();
+      else unlisten = stopListening;
+    }).catch((reason) => {
+      if (!cancelled) setError(formatError(reason));
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const cancelRefresh = useCallback(async () => {
+    try {
+      await cancelLibraryRefresh();
+    } catch (reason) {
+      setError(formatError(reason));
+    }
+  }, []);
+
+  useEffect(() => {
+    const checkAvailability = !initialRefreshRef.current;
+    initialRefreshRef.current = true;
+    const timer = window.setTimeout(
+      () => void refresh(checkAvailability, checkAvailability),
+      checkAvailability ? 0 : 250
+    );
+    return () => window.clearTimeout(timer);
+  }, [filter, refresh]);
+
+  const importPaths = useCallback(async (paths: string[]) => {
+    const failures: string[] = [];
+    let completed = 0;
+
+    setLoading(true);
+    setError(null);
+    setImportProgress({ completed: 0, total: paths.length });
+    try {
+      for (let offset = 0; offset < paths.length; offset += IMPORT_CONCURRENCY) {
+        await Promise.all(paths.slice(offset, offset + IMPORT_CONCURRENCY).map(async (path) => {
+          try {
+            await addComic({ path, collectionId: filterRef.current.collectionId });
+          } catch (err) {
+            failures.push(`${path}: ${formatError(err)}`);
+          } finally {
+            completed += 1;
+            setImportProgress({ completed, total: paths.length });
+          }
+        }));
+      }
+
+      await refresh(false, false);
+
+      if (failures.length > 0) {
+        const summary = failures.slice(0, 3).join(" | ");
+        const remaining = failures.length > 3 ? ` | +${failures.length - 3} more` : "";
+        setError(`Imported ${paths.length - failures.length}/${paths.length}. Failed: ${summary}${remaining}`);
+      }
+    } finally {
+      setImportProgress(null);
+      setLoading(false);
+    }
+  }, [refresh, setLoading]);
 
   const addFiles = useCallback(async () => {
     try {
@@ -38,19 +130,12 @@ export function useLibrary() {
         ],
       });
       if (selected && Array.isArray(selected)) {
-        setLoading(true);
-        setError(null);
-        for (const path of selected) {
-          await addComic({ path });
-        }
-        await refresh();
+        await importPaths(selected);
       }
     } catch (err) {
       setError(formatError(err));
-    } finally {
-      setLoading(false);
     }
-  }, [refresh, setLoading]);
+  }, [importPaths]);
 
   const addFolder = useCallback(async () => {
     try {
@@ -59,32 +144,45 @@ export function useLibrary() {
         directory: true,
       });
       if (selected && typeof selected === "string") {
-        setLoading(true);
-        setError(null);
-        await addComic({ path: selected });
-        await refresh();
+        await importPaths([selected]);
       }
     } catch (err) {
       setError(formatError(err));
-    } finally {
-      setLoading(false);
     }
-  }, [refresh, setLoading]);
+  }, [importPaths]);
 
   const handleDrop = useCallback(async (paths: string[]) => {
-    setLoading(true);
-    setError(null);
     try {
-      for (const path of paths) {
-        await addComic({ path });
-      }
-      await refresh();
+      await importPaths(paths);
     } catch (err) {
       setError(formatError(err));
-    } finally {
-      setLoading(false);
     }
-  }, [refresh, setLoading]);
+  }, [importPaths]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+          void handleDrop(event.payload.paths);
+        }
+      })
+      .then((stopListening) => {
+        if (cancelled) stopListening();
+        else unlisten = stopListening;
+      })
+      .catch((err) => {
+        if (!cancelled) setError(formatError(err));
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [handleDrop]);
 
   const remove = useCallback(async (id: number) => {
     setError(null);
@@ -95,33 +193,37 @@ export function useLibrary() {
       });
       if (!accepted) return;
 
-      setLoading(true);
       await removeComic(id);
-      await refresh();
+      setComics((current) => current.filter((comic) => comic.id !== id));
     } catch (err) {
       setError(formatError(err));
-    } finally {
-      setLoading(false);
     }
-  }, [refresh]);
+  }, [setComics]);
 
   const toggleFavorite = useCallback(async (id: number, favorite: boolean) => {
     setError(null);
     try {
       await setFavorite(id, favorite);
-      await refresh();
+      setComics((current) =>
+        current
+          .map((comic) => (comic.id === id ? { ...comic, isFavorite: favorite } : comic))
+          .filter((comic) => filter.status !== "favorite" || comic.isFavorite)
+      );
     } catch (err) {
       setError(formatError(err));
     }
-  }, [refresh]);
+  }, [filter.status, setComics]);
 
   return {
     comics,
     loading,
+    importProgress,
+    scanProgress,
     error,
     filter,
     setFilter,
     refresh,
+    cancelRefresh,
     addFiles,
     addFolder,
     handleDrop,

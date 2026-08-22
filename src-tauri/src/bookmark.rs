@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use crate::error::AppError;
 
 #[cfg(target_os = "macos")]
+use objc2::rc::Retained;
+
+#[cfg(target_os = "macos")]
 pub fn create_bookmark(path: &Path) -> Result<Vec<u8>, AppError> {
     use objc2_foundation::{NSURLBookmarkCreationOptions, NSURL};
 
@@ -28,9 +31,45 @@ pub fn create_bookmark(_path: &Path) -> Result<Vec<u8>, AppError> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn resolve_bookmark(data: &[u8]) -> Result<PathBuf, AppError> {
+pub struct SecurityScopedResource {
+    url: Retained<objc2_foundation::NSURL>,
+}
+
+pub struct AccessedPath {
+    path: PathBuf,
+    #[cfg(target_os = "macos")]
+    _resource: Option<SecurityScopedResource>,
+}
+
+impl AccessedPath {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for SecurityScopedResource {
+    fn drop(&mut self) {
+        unsafe {
+            self.url.stopAccessingSecurityScopedResource();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn start_accessing_bookmark(
+    data: Option<&[u8]>,
+    fallback_path: &Path,
+) -> Result<AccessedPath, AppError> {
     use objc2::runtime::Bool;
     use objc2_foundation::{NSData, NSURLBookmarkResolutionOptions, NSURL};
+
+    let Some(data) = data.filter(|data| !data.is_empty()) else {
+        return Ok(AccessedPath {
+            path: fallback_path.to_path_buf(),
+            _resource: None,
+        });
+    };
 
     let ns_data = NSData::with_bytes(data);
     let options = NSURLBookmarkResolutionOptions::WithSecurityScope;
@@ -47,25 +86,32 @@ pub fn resolve_bookmark(data: &[u8]) -> Result<PathBuf, AppError> {
     .map_err(|e| AppError::Internal(format!("Failed to resolve bookmark: {}", e)))?;
 
     if is_stale.into() {
-        // Bookmarks can become stale if the file is moved; we still return the resolved path.
+        // Bookmarks can become stale if the file is moved; we still try to access the resolved URL.
     }
 
     let path = url
         .to_file_path()
         .ok_or_else(|| AppError::Internal("Bookmark resolved to invalid path".to_string()))?;
 
-    // Start accessing the security-scoped resource. The caller is responsible for stopping access
-    // when done; for simplicity we start it here and expect callers to manage the lifetime.
-    unsafe {
-        url.startAccessingSecurityScopedResource();
+    let started = unsafe { url.startAccessingSecurityScopedResource() };
+    if !started {
+        return Err(AppError::Internal(
+            "Failed to access security-scoped resource".to_string(),
+        ));
     }
 
-    Ok(path)
+    Ok(AccessedPath {
+        path,
+        _resource: Some(SecurityScopedResource { url }),
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn resolve_bookmark(_data: &[u8]) -> Result<PathBuf, AppError> {
-    Err(AppError::Internal(
-        "Bookmarks are only supported on macOS".to_string(),
-    ))
+pub fn start_accessing_bookmark(
+    _data: Option<&[u8]>,
+    fallback_path: &Path,
+) -> Result<AccessedPath, AppError> {
+    Ok(AccessedPath {
+        path: fallback_path.to_path_buf(),
+    })
 }

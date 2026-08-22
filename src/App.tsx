@@ -29,6 +29,7 @@ function App() {
   }, []);
 
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const lightTheme =
     settings.theme === "light" || (settings.theme === "system" && systemTheme === "light");
 
@@ -54,9 +55,9 @@ function App() {
           onClose={closeReader}
         />
       ) : (
-        <LibraryGrid onOpenComic={openComic} />
+        <LibraryGrid onOpenComic={openComic} onOpenSettings={openSettings} />
       )}
-      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsPanel open={settingsOpen} onClose={closeSettings} />
     </div>
   );
 }

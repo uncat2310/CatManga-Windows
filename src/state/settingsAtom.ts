@@ -3,8 +3,8 @@ import type { AppSettings } from "../types";
 
 export const defaultSettings: AppSettings = {
   theme: "dark",
-  readerMode: "single",
-  fitMode: "fitWidth",
+  readerMode: "double",
+  fitMode: "fitPage",
   direction: "ltr",
   background: "black",
   uiHideDelay: 3000,
@@ -13,4 +13,3 @@ export const defaultSettings: AppSettings = {
 };
 
 export const settingsAtom = atom<AppSettings>(defaultSettings);
-export const settingsOpenAtom = atom(false);

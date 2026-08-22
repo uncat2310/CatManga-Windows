@@ -4,9 +4,14 @@ use std::path::{Path, PathBuf};
 
 pub mod cbr;
 pub mod cbz;
+pub mod comicinfo;
 pub mod epub;
 pub mod folder;
 pub mod pdf;
+
+pub const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+pub const MAX_PAGE_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_FOLDER_DEPTH: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComicFormat {

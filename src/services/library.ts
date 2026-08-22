@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Comic, ComicFilter, AddComicRequest, OpenComicResponse } from "../types";
+import type {
+  AddComicRequest,
+  Collection,
+  Comic,
+  ComicFilter,
+  LibraryScanResult,
+  OpenComicResponse,
+  Tag,
+} from "../types";
 
 export async function addComic(request: AddComicRequest): Promise<Comic> {
   return invoke<Comic>("add_comic", { request });
@@ -7,6 +15,65 @@ export async function addComic(request: AddComicRequest): Promise<Comic> {
 
 export async function listComics(filter: ComicFilter = {}): Promise<Comic[]> {
   return invoke<Comic[]>("list_comics", { filter });
+}
+
+export async function refreshLibrary(): Promise<LibraryScanResult> {
+  return invoke<LibraryScanResult>("refresh_library");
+}
+
+export async function cancelLibraryRefresh(): Promise<boolean> {
+  return invoke<boolean>("cancel_library_refresh");
+}
+
+export async function listCollections(): Promise<Collection[]> {
+  return invoke<Collection[]>("list_collections");
+}
+
+export async function createCollection(name: string): Promise<Collection> {
+  return invoke<Collection>("create_collection", { name });
+}
+
+export async function renameCollection(id: number, name: string): Promise<void> {
+  return invoke("rename_collection", { id, name });
+}
+
+export async function deleteCollection(id: number): Promise<void> {
+  return invoke("delete_collection", { id });
+}
+
+export async function moveComicsToCollection(
+  comicIds: number[],
+  collectionId: number | null,
+): Promise<void> {
+  return invoke("move_comics_to_collection", { comicIds, collectionId });
+}
+
+export async function listTags(): Promise<Tag[]> {
+  return invoke<Tag[]>("list_tags");
+}
+
+export async function createTag(name: string): Promise<Tag> {
+  return invoke<Tag>("create_tag", { name });
+}
+
+export async function renameTag(id: number, name: string): Promise<void> {
+  return invoke("rename_tag", { id, name });
+}
+
+export async function deleteTag(id: number): Promise<void> {
+  return invoke("delete_tag", { id });
+}
+
+export async function setComicTags(comicId: number, tagIds: number[]): Promise<void> {
+  return invoke("set_comic_tags", { comicId, tagIds });
+}
+
+export async function addTagToComics(comicIds: number[], tagId: number): Promise<void> {
+  return invoke("add_tag_to_comics", { comicIds, tagId });
+}
+
+export async function removeTagFromComics(comicIds: number[], tagId: number): Promise<void> {
+  return invoke("remove_tag_from_comics", { comicIds, tagId });
 }
 
 export async function getComic(id: number): Promise<OpenComicResponse> {
@@ -19,6 +86,17 @@ export async function updateReadingProgress(comicId: number, currentPage: number
 
 export async function setFavorite(comicId: number, favorite: boolean): Promise<void> {
   return invoke("set_favorite", { comicId, favorite });
+}
+
+export async function setComicsReadState(
+  comicIds: number[],
+  readState: "unread" | "finished",
+): Promise<void> {
+  return invoke("set_comics_read_state", { comicIds, readState });
+}
+
+export async function removeComics(comicIds: number[]): Promise<void> {
+  return invoke("remove_comics", { comicIds });
 }
 
 export async function removeComic(id: number): Promise<void> {

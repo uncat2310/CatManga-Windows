@@ -11,7 +11,7 @@ mod types;
 
 use cache::CacheState;
 use commands::{library, reader, settings};
-use db::{init_db, list_bookmarks};
+use db::init_db;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -42,30 +42,38 @@ pub fn run() {
             let db = init_db(app_dir)?;
             app.manage(db.clone());
             app.manage(CacheState::default());
-
-            // Resolve and start accessing macOS security-scoped bookmarks for sandboxed files.
-            #[cfg(target_os = "macos")]
-            {
-                if let Ok(bookmarks) = list_bookmarks(&db) {
-                    for (_id, data) in bookmarks {
-                        let _ = bookmark::resolve_bookmark(&data);
-                    }
-                }
-            }
+            app.manage(library::LibraryScanState::default());
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             library::add_comic,
             library::list_comics,
+            library::refresh_library,
+            library::cancel_library_refresh,
+            library::list_collections,
+            library::create_collection,
+            library::rename_collection,
+            library::delete_collection,
+            library::move_comics_to_collection,
+            library::list_tags,
+            library::create_tag,
+            library::rename_tag,
+            library::delete_tag,
+            library::set_comic_tags,
+            library::add_tag_to_comics,
+            library::remove_tag_from_comics,
             library::get_comic_command,
             library::update_reading_progress,
             library::set_favorite,
+            library::set_comics_read_state,
+            library::remove_comics,
             library::remove_comic,
             reader::get_page_image,
             reader::get_thumbnail,
             settings::get_settings,
             settings::save_settings,
+            settings::backup_library,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

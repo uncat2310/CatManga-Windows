@@ -1,109 +1,102 @@
 # MangaViewer
 
-A desktop manga/comic reader for macOS with Windows support planned, built with Tauri v2, React, TypeScript, and Rust.
+MangaViewer is a local-first desktop reader for manga and comics. It is built with Tauri v2, React, TypeScript, and Rust, and targets Apple Silicon macOS and 64-bit Windows.
 
-## Features
+The library database and imported files stay on the user's machine. MangaViewer does not include an online catalog, account system, telemetry, or cloud sync.
 
-- Read local comics in CBZ, CBR, EPUB, PDF, and nested image folders.
-- Clean library view with cover thumbnails, reading progress, and favorites.
-- Simple reader with single-page, double-page, and webtoon (vertical scroll) modes.
-- LTR and RTL reading directions; keyboard navigation and shortcuts.
-- Dark/light theme support.
-- macOS native window and menu bar.
+## Highlights
+
+- Import CBZ/ZIP, CBR/RAR, image-based EPUB, PDF, and folders containing images.
+- Search title, author, description, and tags; filter by reading state, favorite, collection, or tag.
+- Create and manage collections and tags, including batch operations.
+- Resume reading progress, mark favorites, and detect files that moved or became unavailable.
+- Single-page, cover-aware double-page, and vertical webtoon modes.
+- LTR/RTL reading direction, touch/trackpad navigation, zoom, fit modes, fullscreen, and keyboard shortcuts.
+- Read ComicInfo.xml metadata from archive/folder imports and native metadata from EPUB/PDF files.
+- Dark, light, and system themes, configurable thumbnail/preload settings, and SQLite library backups.
 
 ## Supported Formats
 
-| Format | Status | Notes |
-|--------|--------|-------|
-| CBZ/ZIP | ✅ Supported | Streaming extraction |
-| CBR/RAR | ✅ Supported | Via unrar crate |
-| EPUB | ✅ Supported | Image-based / fixed-layout EPUBs |
-| PDF | ✅ Supported | Bundled Pdfium on macOS/Windows |
-| Folders | ✅ Supported | Recursive image scan |
+| Format | Support | Details |
+| --- | --- | --- |
+| CBZ / ZIP | Supported | Images are read from the archive in natural filename order. |
+| CBR / RAR | Supported | Uses the bundled Rust RAR reader. |
+| EPUB | Supported | Image-based and fixed-layout comic EPUBs; text-only novels are not supported. |
+| PDF | Supported | Uses bundled Pdfium in release builds. |
+| Folder | Supported | Recursively scans supported image files. |
 
-## Development
+Supported image decoders include JPEG, PNG, WebP, GIF, BMP, and SVG content documents in EPUBs. Unsupported files are ignored during import.
 
-### Prerequisites
+## Quick Start
 
-- [Node.js](https://nodejs.org/) (v22+)
-- [pnpm](https://pnpm.io/)
-- [Rust](https://rustup.rs/)
+### Requirements
+
+- Node.js 22 or newer
+- pnpm 11
+- Rust toolchain (stable)
 - macOS: Xcode Command Line Tools
-- Windows: Visual Studio Build Tools + WebView2
+- Windows: Visual Studio Build Tools and WebView2
 
-### Install dependencies
+### Install and run
 
 ```bash
 pnpm install
-```
-
-### Run in development mode
-
-```bash
 pnpm tauri dev
 ```
 
-During development PDF support will fall back to a system `libpdfium.dylib` if available, otherwise it uses the bundled copy in `src-tauri/resources/macos/libpdfium.dylib` after a release build.
+Use **Add Files**, **Add Folder**, or drag files/folders into the library. Source files are never copied or deleted by an import. The library stores their paths and re-checks availability when the library is refreshed.
 
-### Build release app
-
-```bash
-pnpm tauri build
-```
-
-Artifacts:
-
-- macOS `.app`: `src-tauri/target/release/bundle/macos/MangaViewer.app`
-- macOS `.dmg`: `src-tauri/target/release/bundle/dmg/MangaViewer_0.1.0_aarch64.dmg`
-- Windows `.msi`: `src-tauri/target/release/bundle/msi/MangaViewer_0.1.0_x64_en-US.msi`
-
-### Run checks
+### Build and verify
 
 ```bash
-pnpm typecheck
-pnpm build
-pnpm check
-pnpm test:rust
+pnpm build                 # frontend production build
+pnpm test:frontend         # Vitest + Testing Library
+pnpm test:rust             # Rust unit tests
+pnpm check:all             # build, all tests, rustfmt, and Clippy (-D warnings)
+pnpm tauri build           # platform installer/app bundle
 ```
 
-## Project Structure
+`pnpm release:check` validates the platform Pdfium resource. `pnpm release:bundle-check` validates that a release installer exists after a Tauri build. The real-fixture import test is intentionally ignored unless `MANGAVIEWER_REAL_FIXTURES` points to local test files.
 
-```
-├── src/                    # React + TypeScript frontend
-│   ├── components/         # UI components
-│   ├── hooks/              # React hooks
-│   ├── services/           # Tauri command wrappers
-│   ├── state/              # Jotai atoms
-│   └── types/              # Shared TypeScript types
-├── src-tauri/              # Rust backend
-│   ├── src/commands/       # Tauri commands
-│   ├── src/parser/         # Comic format parsers
-│   ├── src/db/             # SQLite database
-│   ├── src/cache/          # Image cache
-│   ├── src/bookmark.rs     # macOS security-scoped bookmarks
-│   ├── src/protocol.rs     # manga:// URI scheme
-│   └── resources/          # Bundled native libraries (pdfium)
-├── .github/workflows/      # CI/CD workflows
-└── README.md
+For development PDF support, MangaViewer first checks `PDFIUM_LIBRARY_PATH`; release builds use `src-tauri/resources/macos/libpdfium.dylib` on macOS or `src-tauri/resources/windows/pdfium.dll` on Windows.
+
+## User Documentation
+
+- [English user guide](docs/USER_GUIDE.en.md)
+- [中文用户指南](docs/USER_GUIDE.zh-CN.md)
+
+## Project Layout
+
+```text
+src/                    React + TypeScript UI, hooks, services, and state
+src-tauri/src/          Tauri commands, parsers, SQLite database, cache, and protocol
+src-tauri/resources/    Bundled Pdfium libraries and third-party license files
+scripts/                Release resource and installer checks
+.github/workflows/      CI and tagged-release workflows
 ```
 
-## Known Limitations
+The frontend calls typed Tauri commands through `src/services`. Rust owns parsing, page extraction, availability checks, progress persistence, migrations, and the in-memory image cache. Images are served to the UI through the `manga://` protocol and are not written as a permanent page cache.
 
-- Text-based EPUBs (novels) are not supported; only image/fixed-layout comic EPUBs.
-- Double-page mode pairs adjacent pages but does not yet detect cover pages or true spread artwork.
-- macOS security-scoped bookmarks are implemented but rely on the app running inside the App Sandbox; further testing with hardened runtime/notarization is needed.
-- Windows build pipeline is configured but not yet validated on a Windows runner.
+## Data and Backups
 
-## Roadmap
+MangaViewer creates `library.db` in the Tauri application data directory. Typical locations are:
 
-- [x] Bundle Pdfium binary for distribution
-- [x] macOS security-scoped bookmarks
-- [x] Windows build configuration
-- [ ] Double-page spread detection
-- [ ] Touchpad gesture support
-- [ ] ComicInfo.xml metadata
-- [ ] Collections and tags
-- [ ] AniList / MyAnimeList tracking
+- macOS: `~/Library/Application Support/com.itsvic.mangaviewer/library.db`
+- Windows: `%APPDATA%\\com.itsvic.mangaviewer\\library.db`
+
+The exact path is platform-controlled and can change with the application identifier. Use **Settings > Library Backup** to create a consistent SQLite backup while the application is running. Backups contain library metadata, progress, collections, and tags; imported comic files remain at their original locations.
+
+## CI and Releases
+
+Pull requests and pushes run frontend/Rust checks on macOS and Windows plus dependency audits. A tag matching `v*` starts the release workflow, which builds an Apple Silicon `.dmg` and a 64-bit Windows `.msi`, verifies resources and installers, and performs short startup smoke tests. Signing and notarization require repository secrets and release credentials.
+
+## Limitations
+
+- Text-only EPUBs are not supported.
+- Double-page mode keeps the first page as a single cover and pairs subsequent pages; true spread-art detection is not implemented.
+- macOS security-scoped bookmarks depend on App Sandbox integration. Hardened runtime and notarization still need signing credentials.
+- Intel macOS is not published because the bundled Pdfium binary is Apple Silicon-only.
+- There is no online metadata provider or AniList/MyAnimeList synchronization.
 
 ## License
 

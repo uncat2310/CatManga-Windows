@@ -1,9 +1,9 @@
 export interface Comic {
   id: number;
   title: string;
-  author?: string;
-  description?: string;
-  coverPath?: string;
+  author: string | null;
+  description: string | null;
+  coverPath: string | null;
   filePath: string;
   format: string;
   pageCount: number;
@@ -12,7 +12,22 @@ export interface Comic {
   isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
-  lastReadAt?: string;
+  lastReadAt: string | null;
+  isAvailable: boolean;
+  availabilityError: string | null;
+  tags: string[];
+}
+
+export interface Collection {
+  id: number;
+  name: string;
+  createdAt: string;
+}
+
+export interface Tag {
+  id: number;
+  name: string;
+  createdAt: string;
 }
 
 export interface Page {
@@ -20,27 +35,17 @@ export interface Page {
   comicId: number;
   index: number;
   path: string;
-  width?: number;
-  height?: number;
+  width: number | null;
+  height: number | null;
 }
 
 export interface ComicFilter {
   query?: string;
   collectionId?: number;
+  tagId?: number;
   status?: "all" | "reading" | "unread" | "finished" | "favorite";
   sortBy?: "title" | "added" | "updated" | "lastRead" | "progress";
   sortOrder?: "asc" | "desc";
-}
-
-export interface ReaderState {
-  comicId: number;
-  currentPage: number;
-  totalPages: number;
-  readingMode: "single" | "double" | "webtoon";
-  direction: "ltr" | "rtl";
-  fitMode: "fitPage" | "fitWidth" | "fitHeight" | "original";
-  zoom: number;
-  background: "black" | "dark" | "white";
 }
 
 export interface AppSettings {
@@ -57,6 +62,15 @@ export interface AppSettings {
 export interface AddComicRequest {
   path: string;
   collectionId?: number;
+}
+
+export interface LibraryScanProgress {
+  completed: number;
+  total: number;
+}
+
+export interface LibraryScanResult extends LibraryScanProgress {
+  cancelled: boolean;
 }
 
 export interface OpenComicResponse {

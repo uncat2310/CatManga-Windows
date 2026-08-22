@@ -8,23 +8,26 @@ pub fn handle_manga_request(request: Request<Vec<u8>>, cache: CacheState) -> Res
 
     let cache_key = if parts.len() >= 3 && parts[0] == "page" {
         format!("page:{}:{}", parts[1], parts[2])
+    } else if parts.len() >= 3 && parts[0] == "thumb" {
+        format!("thumb:{}:{}", parts[1], parts[2])
     } else if parts.len() >= 2 && parts[0] == "thumb" {
         format!("thumb:{}", parts[1])
     } else {
         return plain_response(404, b"Not found".to_vec());
     };
 
-    let mut c = match cache.0.lock() {
-        Ok(cache) => cache,
+    let image = match cache.get(&cache_key) {
+        Ok(image) => image,
         Err(_) => return plain_response(500, b"Image cache unavailable".to_vec()),
     };
 
-    if let Some(img) = c.get(&cache_key) {
+    if let Some(img) = image {
         return Response::builder()
             .status(200)
             .header("Content-Type", img.mime_type.clone())
             .header("Cache-Control", "private, max-age=3600")
-            .body(img.bytes.clone())
+            .header("X-Content-Type-Options", "nosniff")
+            .body(img.bytes.to_vec())
             .unwrap_or_else(|_| plain_response(500, b"Invalid image response".to_vec()));
     }
 

@@ -16,4 +16,3 @@ export const readerSessionAtom = atom<ReaderSession | null>(null);
 export const readerLoadingAtom = atom(false);
 export const readerErrorAtom = atom<string | null>(null);
 export const readerUiVisibleAtom = atom(true);
-export const readerFullscreenAtom = atom(false);

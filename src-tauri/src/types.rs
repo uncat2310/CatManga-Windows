@@ -17,6 +17,25 @@ pub struct Comic {
     pub created_at: String,
     pub updated_at: String,
     pub last_read_at: Option<String>,
+    pub is_available: bool,
+    pub availability_error: Option<String>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    pub id: i64,
+    pub name: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tag {
+    pub id: i64,
+    pub name: String,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +54,7 @@ pub struct Page {
 pub struct ComicFilter {
     pub query: Option<String>,
     pub collection_id: Option<i64>,
+    pub tag_id: Option<i64>,
     pub status: Option<String>, // all | reading | unread | finished | favorite
     pub sort_by: Option<String>, // title | added | updated | last_read | progress
     pub sort_order: Option<String>, // asc | desc
@@ -57,8 +77,8 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: "dark".to_string(),
-            reader_mode: "single".to_string(),
-            fit_mode: "fitWidth".to_string(),
+            reader_mode: "double".to_string(),
+            fit_mode: "fitPage".to_string(),
             direction: "ltr".to_string(),
             background: "black".to_string(),
             ui_hide_delay: 3000,
