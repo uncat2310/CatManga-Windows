@@ -51,7 +51,12 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'MangaViewer ${{ github.ref_name }}'
-          releaseBody: 'See the assets to download and install this version.'
+          releaseBody: |
+            ## MangaViewer ${{ github.ref_name }}
+
+            Download the macOS Apple Silicon `.dmg` or 64-bit Windows `.msi` installer below.
+
+            See the [English README](https://github.com/itsVicOC/mangaViewer/blob/main/README.md) or [中文 README](https://github.com/itsVicOC/mangaViewer/blob/main/README.zh-CN.md) for installation and usage details.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

@@ -4,6 +4,8 @@ MangaViewer is a local-first desktop reader for manga and comics. It is built wi
 
 The library database and imported files stay on the user's machine. MangaViewer does not include an online catalog, account system, telemetry, or cloud sync.
 
+简体中文： [中文 README](README.zh-CN.md) · [中文用户指南](docs/USER_GUIDE.zh-CN.md)
+
 ## Highlights
 
 - Import CBZ/ZIP, CBR/RAR, image-based EPUB, PDF, and folders containing images.
@@ -14,6 +16,16 @@ The library database and imported files stay on the user's machine. MangaViewer 
 - LTR/RTL reading direction, touch/trackpad navigation, zoom, fit modes, fullscreen, and keyboard shortcuts.
 - Read ComicInfo.xml metadata from archive/folder imports and native metadata from EPUB/PDF files.
 - Dark, light, and system themes, configurable thumbnail/preload settings, and SQLite library backups.
+
+## Screenshots
+
+The screenshots below show the library view and the reader in single-page mode. The bundled sample images are representative UI captures; MangaViewer does not ship with any online catalog or comic content.
+
+![MangaViewer library](docs/screenshots/01-library.png)
+
+| Reader page | Reader page with navigation |
+| --- | --- |
+| ![MangaViewer reader page](docs/screenshots/02-reader-page-001.jpg) | ![MangaViewer reader page](docs/screenshots/03-reader-page-002.jpg) |
 
 ## Supported Formats
 
