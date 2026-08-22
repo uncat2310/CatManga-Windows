@@ -300,7 +300,7 @@ fn attribute(
             .map_err(|error| AppError::Parse(format!("Invalid XML attribute: {error}")))?;
         if attribute.key.local_name().as_ref() == name {
             return attribute
-                .decode_and_unescape_value(decoder)
+                .decoded_and_normalized_value(quick_xml::XmlVersion::default(), decoder)
                 .map(|value| Some(value.into_owned()))
                 .map_err(|error| AppError::Parse(format!("Invalid XML attribute: {error}")));
         }
