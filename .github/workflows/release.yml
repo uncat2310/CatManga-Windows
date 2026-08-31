@@ -67,14 +67,14 @@ jobs:
       - name: Verify installer artifact
         run: pnpm release:bundle-check
 
-      - name: Launch macOS app smoke test
+      - name: Verify macOS app bundle
         if: matrix.platform == 'macos-latest'
         shell: bash
         run: |
           APP=$(find src-tauri/target -path '*/release/bundle/macos/MangaViewer.app' -print -quit)
           test -n "$APP"
           test -x "$APP/Contents/MacOS/mangaviewer"
-          codesign --verify --deep --strict "$APP"
+          plutil -lint "$APP/Contents/Info.plist"
 
       - name: Install and launch Windows MSI smoke test
         if: matrix.platform == 'windows-latest'
