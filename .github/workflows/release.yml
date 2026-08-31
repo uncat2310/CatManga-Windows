@@ -71,8 +71,13 @@ jobs:
         if: matrix.platform == 'macos-latest'
         shell: bash
         run: |
-          APP=$(find src-tauri/target -path '*/release/bundle/macos/MangaViewer.app' -print -quit)
-          test -n "$APP"
+          DMG=$(find src-tauri/target -path '*/release/bundle/dmg/*.dmg' -print -quit)
+          test -n "$DMG"
+          MOUNT_POINT=$(mktemp -d)
+          trap 'hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1 || true; rmdir "$MOUNT_POINT"' EXIT
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT_POINT"
+          APP="$MOUNT_POINT/MangaViewer.app"
+          test -d "$APP"
           test -x "$APP/Contents/MacOS/mangaviewer"
           plutil -lint "$APP/Contents/Info.plist"
 
