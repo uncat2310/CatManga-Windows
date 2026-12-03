@@ -1,12 +1,11 @@
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use image::ImageFormat;
+use image::DynamicImage;
 use pdfium_render::prelude::*;
 
 use crate::db::models::{NewComic, NewPage};
 use crate::error::AppError;
-use crate::parser::{title_from_path, ComicParser};
+use crate::parser::ComicParser;
 
 fn init_pdfium() -> Result<Pdfium, AppError> {
     if let Some(lib_path) = bundled_pdfium_path() {
@@ -62,69 +61,47 @@ impl ComicParser for PdfParser {
         let pages = document.pages();
         let page_count = pages.len();
 
-        let mut page_list = Vec::new();
-        for i in 0..page_count {
-            page_list.push(NewPage {
-                index: i as i64,
-                path: i.to_string(),
-                width: None,
-                height: None,
-            });
+        let (mut comic, page_list) =
+            crate::parser::parsed_comic(path, "pdf", (0..page_count).map(|i| i.to_string()));
+        let metadata = document.metadata();
+        if let Some(title) = metadata.get(PdfDocumentMetadataTagType::Title) {
+            comic.title = title.value().to_string();
         }
-
-        let comic = NewComic {
-            title: document
-                .metadata()
-                .get(PdfDocumentMetadataTagType::Title)
-                .map(|t| t.value().to_string())
-                .unwrap_or_else(|| title_from_path(path)),
-            author: document
-                .metadata()
-                .get(PdfDocumentMetadataTagType::Author)
-                .map(|t| t.value().to_string()),
-            description: None,
-            cover_path: page_list.first().map(|p| p.path.clone()),
-            file_path: path.to_string_lossy().to_string(),
-            format: "pdf".to_string(),
-            page_count: page_count as i64,
-            is_manga: false,
-            bookmark_data: None,
-            tags: Vec::new(),
-            content_fingerprint: None,
-        };
+        comic.author = metadata
+            .get(PdfDocumentMetadataTagType::Author)
+            .map(|a| a.value().to_string());
 
         Ok((comic, page_list))
     }
 
     fn extract_page(path: &Path, page_path: &str) -> Result<Vec<u8>, AppError> {
-        let page_index: usize = page_path
-            .parse()
-            .map_err(|_| AppError::InvalidPage(format!("Invalid PDF page index: {}", page_path)))?;
-        let page_index = u16::try_from(page_index).map_err(|_| {
-            AppError::InvalidPage(format!("PDF page index is too large: {}", page_path))
-        })?;
-
-        let pdfium = init_pdfium()?;
-        let document = pdfium
-            .load_pdf_from_file(path, None)
-            .map_err(|e| AppError::Parse(format!("Failed to load PDF: {}", e)))?;
-
-        let page = document
-            .pages()
-            .get(page_index)
-            .map_err(|e| AppError::InvalidPage(format!("PDF page error: {}", e)))?;
-
-        let render_config = PdfRenderConfig::new()
-            .set_target_width(1600)
-            .set_maximum_height(2400);
-        let bitmap = page
-            .render_with_config(&render_config)
-            .map_err(|e| AppError::Parse(format!("PDF render error: {}", e)))?;
-        let image = bitmap.as_image();
-        let mut bytes = Vec::new();
-        image
-            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Jpeg)
-            .map_err(|e| AppError::Internal(e.to_string()))?;
-        Ok(bytes)
+        crate::parser::encode_jpeg(&render_page(path, page_path)?)
     }
+}
+
+pub fn render_page(path: &Path, page_path: &str) -> Result<DynamicImage, AppError> {
+    let page_index: usize = page_path
+        .parse()
+        .map_err(|_| AppError::InvalidPage(format!("Invalid PDF page index: {}", page_path)))?;
+    let page_index = u16::try_from(page_index).map_err(|_| {
+        AppError::InvalidPage(format!("PDF page index is too large: {}", page_path))
+    })?;
+
+    let pdfium = init_pdfium()?;
+    let document = pdfium
+        .load_pdf_from_file(path, None)
+        .map_err(|e| AppError::Parse(format!("Failed to load PDF: {}", e)))?;
+
+    let page = document
+        .pages()
+        .get(page_index)
+        .map_err(|e| AppError::InvalidPage(format!("PDF page error: {}", e)))?;
+
+    let render_config = PdfRenderConfig::new()
+        .set_target_width(1600)
+        .set_maximum_height(2400);
+    let bitmap = page
+        .render_with_config(&render_config)
+        .map_err(|e| AppError::Parse(format!("PDF render error: {}", e)))?;
+    Ok(bitmap.as_image())
 }

@@ -4,8 +4,7 @@ use std::path::Path;
 use crate::db::models::{NewComic, NewPage};
 use crate::error::AppError;
 use crate::parser::{
-    comicinfo, is_image_file, natural_sort_paths, title_from_path, ComicParser, MAX_FOLDER_DEPTH,
-    MAX_PAGE_BYTES,
+    comicinfo, is_image_file, natural_sort_paths, ComicParser, MAX_FOLDER_DEPTH, MAX_PAGE_BYTES,
 };
 
 pub struct FolderParser;
@@ -21,34 +20,16 @@ impl ComicParser for FolderParser {
 
         natural_sort_paths(&mut image_files);
 
-        let mut pages = Vec::new();
-        for (idx, file) in image_files.iter().enumerate() {
-            let relative = file
-                .strip_prefix(path)
-                .unwrap_or(file)
-                .to_string_lossy()
-                .to_string();
-            pages.push(NewPage {
-                index: idx as i64,
-                path: relative,
-                width: None,
-                height: None,
-            });
-        }
-
-        let mut comic = NewComic {
-            title: title_from_path(path),
-            author: None,
-            description: None,
-            cover_path: pages.first().map(|p| p.path.clone()),
-            file_path: path.to_string_lossy().to_string(),
-            format: "folder".to_string(),
-            page_count: pages.len() as i64,
-            is_manga: false,
-            bookmark_data: None,
-            tags: Vec::new(),
-            content_fingerprint: None,
-        };
+        let (mut comic, pages) = crate::parser::parsed_comic(
+            path,
+            "folder",
+            image_files.iter().map(|p| {
+                p.strip_prefix(path)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .into_owned()
+            }),
+        );
 
         let metadata_path = fs::read_dir(path)?.find_map(|entry| {
             let entry = entry.ok()?;
@@ -97,13 +78,16 @@ impl FolderParser {
         let mut entries: Vec<_> = fs::read_dir(current)?.collect::<Result<Vec<_>, _>>()?;
         entries.sort_by_key(|a| a.file_name());
 
+        let has_pages = entries
+            .iter()
+            .any(|e| e.file_type().is_ok_and(|t| t.is_file()) && is_image_file(&e.path()));
         for entry in entries {
             let path = entry.path();
             let file_type = entry.file_type()?;
             if file_type.is_symlink() {
                 continue;
             }
-            if file_type.is_dir() {
+            if file_type.is_dir() && !has_pages {
                 Self::collect_images(&path, out, depth + 1)?;
             } else if file_type.is_file() && is_image_file(&path) {
                 if entry.metadata()?.len() > MAX_PAGE_BYTES {

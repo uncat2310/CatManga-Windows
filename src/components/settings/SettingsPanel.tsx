@@ -1,3 +1,5 @@
+import { formatError } from "../../lib/utils";
+import {Action,Choice} from "../ui/Controls";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Download, X } from "lucide-react";
 import { useSettings } from "../../hooks/useSettings";
@@ -40,6 +42,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       : null;
     closeButtonRef.current?.focus();
     const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || dialogRef.current?.querySelector('button[aria-expanded="true"]')) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -101,7 +104,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       if (!path) return;
       setBackingUp(true);
       await backupLibrary(path);
-      setBackupMessage("Library backup created");
+      setBackupMessage("书库备份已创建");
     } catch (reason) {
       setBackupError(formatError(reason));
     } finally {
@@ -113,31 +116,30 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#080910]/70 p-4 backdrop-blur-sm"
+      className="cm-settings-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#080910]/70 p-4 backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={dialogRef}
-        className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-[10px] border border-border bg-card p-6 shadow-[0_24px_80px_rgba(4,5,14,0.5)]"
+        className="cm-settings-panel max-h-[85vh] w-full max-w-md overflow-y-auto rounded-[10px] border border-border bg-card text-card-foreground p-6 shadow-[0_24px_80px_rgba(4,5,14,0.5)]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
       >
         <div className="mb-5 flex items-center justify-between border-b border-border pb-4">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Manga room</p>
-            <h2 id="settings-title" className="mt-1 text-xl font-extrabold tracking-tight">Settings</h2>
+            <h2 id="settings-title" className="mt-1 text-xl font-extrabold tracking-tight">设置</h2>
           </div>
-          <button
+          <Action
             ref={closeButtonRef}
-            className="icon-button"
+            tone="icon"
             onClick={onClose}
-            aria-label="Close settings"
+            aria-label="关闭设置"
           >
             <X className="h-5 w-5" />
-          </button>
+          </Action>
         </div>
 
         {(backupError ?? error) && (
@@ -148,84 +150,49 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
 
         <div>
           <div className="settings-row">
-            <label htmlFor="setting-theme" className="text-sm font-medium">Theme</label>
-            <select
-              id="setting-theme"
-              className="control w-32 px-2.5 text-sm"
-              value={settings.theme}
-              onChange={(e) => void updateSettings({ theme: e.target.value as typeof settings.theme })}
-            >
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-              <option value="system">System</option>
-            </select>
+            <span className="text-sm font-medium">主题</span>
+            <Choice inline label="主题" className="cm-settings-value" value={settings.theme}
+              items={[{"value":"dark","label":"深色"},{"value":"light","label":"浅色"},{"value":"system","label":"跟随系统"}]}
+              onChange={(v) => void updateSettings({ theme: v as typeof settings.theme })} />
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-reader-mode" className="text-sm font-medium">Default Reader Mode</label>
-            <select
-              id="setting-reader-mode"
-              className="control w-32 px-2.5 text-sm"
-              value={settings.readerMode}
-              onChange={(e) => void updateSettings({ readerMode: e.target.value as typeof settings.readerMode })}
-            >
-              <option value="single">Single Page</option>
-              <option value="double">Double Page</option>
-              <option value="webtoon">Webtoon</option>
-            </select>
+            <span className="text-sm font-medium">默认阅读模式</span>
+            <Choice inline label="默认阅读模式" className="cm-settings-value" value={settings.readerMode}
+              items={[{"value":"single","label":"单页"},{"value":"double","label":"双页"},{"value":"webtoon","label":"条漫"}]}
+              onChange={(v) => void updateSettings({ readerMode: v as typeof settings.readerMode })} />
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-fit-mode" className="text-sm font-medium">Default Fit Mode</label>
-            <select
-              id="setting-fit-mode"
-              className="control w-32 px-2.5 text-sm"
-              value={settings.fitMode}
-              onChange={(e) => void updateSettings({ fitMode: e.target.value as typeof settings.fitMode })}
-            >
-              <option value="fitWidth">Fit Width</option>
-              <option value="fitHeight">Fit Height</option>
-              <option value="fitPage">Fit Page</option>
-              <option value="original">Original</option>
-            </select>
+            <span className="text-sm font-medium">默认缩放</span>
+            <Choice inline label="默认缩放" className="cm-settings-value" value={settings.fitMode}
+              items={[{"value":"fitWidth","label":"适合宽度"},{"value":"fitHeight","label":"适合高度"},{"value":"fitPage","label":"适合页面"},{"value":"original","label":"原始大小"}]}
+              onChange={(v) => void updateSettings({ fitMode: v as typeof settings.fitMode })} />
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-direction" className="text-sm font-medium">Reading Direction</label>
-            <select
-              id="setting-direction"
-              className="control w-32 px-2.5 text-sm"
-              value={settings.direction}
-              onChange={(e) => void updateSettings({ direction: e.target.value as typeof settings.direction })}
-            >
-              <option value="ltr">Left to Right</option>
-              <option value="rtl">Right to Left</option>
-            </select>
+            <span className="text-sm font-medium">翻页方向</span>
+            <Choice inline label="翻页方向" className="cm-settings-value" value={settings.direction}
+              items={[{"value":"ltr","label":"从左到右"},{"value":"rtl","label":"从右到左"}]}
+              onChange={(v) => void updateSettings({ direction: v as typeof settings.direction })} />
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-background" className="text-sm font-medium">Reader Background</label>
-            <select
-              id="setting-background"
-              className="control w-32 px-2.5 text-sm"
-              value={settings.background}
-              onChange={(e) => void updateSettings({ background: e.target.value as typeof settings.background })}
-            >
-              <option value="black">Black</option>
-              <option value="dark">Dark Gray</option>
-              <option value="white">White</option>
-            </select>
+            <span className="text-sm font-medium">阅读背景</span>
+            <Choice inline label="阅读背景" className="cm-settings-value" value={settings.background}
+              items={[{"value":"black","label":"黑色"},{"value":"dark","label":"深灰色"},{"value":"white","label":"白色"}]}
+              onChange={(v) => void updateSettings({ background: v as typeof settings.background })} />
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-ui-hide-delay" className="text-sm font-medium">UI Hide Delay (ms)</label>
+            <label htmlFor="setting-ui-hide-delay" className="text-sm font-medium">工具栏隐藏延迟（毫秒，0 不自动隐藏）</label>
             <input
               id="setting-ui-hide-delay"
               type="number"
               min={0}
               max={30000}
               step={250}
-              className="control w-24 px-2.5 text-sm"
+              className="cm-control cm-settings-value"
               value={draftValues.uiHideDelay}
               onChange={(e) => setDraftValues((prev) => ({ ...prev, uiHideDelay: e.target.value }))}
               onBlur={() => void commitNumberSetting("uiHideDelay", draftValues.uiHideDelay, 0, 30000)}
@@ -234,13 +201,13 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-preload-pages" className="text-sm font-medium">Preload Pages</label>
+            <label htmlFor="setting-preload-pages" className="text-sm font-medium">预加载页数</label>
             <input
               id="setting-preload-pages"
               type="number"
               min={0}
               max={20}
-              className="control w-24 px-2.5 text-sm"
+              className="cm-control cm-settings-value"
               value={draftValues.preloadPages}
               onChange={(e) => setDraftValues((prev) => ({ ...prev, preloadPages: e.target.value }))}
               onBlur={() => void commitNumberSetting("preloadPages", draftValues.preloadPages, 0, 20)}
@@ -249,14 +216,14 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           </div>
 
           <div className="settings-row">
-            <label htmlFor="setting-thumbnail-size" className="text-sm font-medium">Thumbnail Size</label>
+            <label htmlFor="setting-thumbnail-size" className="text-sm font-medium">封面缩略图尺寸</label>
             <input
               id="setting-thumbnail-size"
               type="number"
               min={96}
               max={1024}
               step={32}
-              className="control w-24 px-2.5 text-sm"
+              className="cm-control cm-settings-value"
               value={draftValues.thumbnailSize}
               onChange={(e) => setDraftValues((prev) => ({ ...prev, thumbnailSize: e.target.value }))}
               onBlur={() => void commitNumberSetting("thumbnailSize", draftValues.thumbnailSize, 96, 1024)}
@@ -266,18 +233,18 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
 
           <div className="settings-row mt-3 border-t border-border pt-4">
             <div>
-              <p className="text-sm font-medium">Library Backup</p>
+              <p className="text-sm font-medium">书库备份</p>
               {backupMessage && <p className="text-xs text-muted-foreground">{backupMessage}</p>}
             </div>
-            <button
+            <Action
               type="button"
-              className="button-secondary disabled:opacity-50"
+              
               onClick={() => void backUpLibrary()}
               disabled={backingUp}
             >
               <Download className="h-4 w-4" />
-              {backingUp ? "Backing up..." : "Back Up"}
-            </button>
+              {backingUp ? "备份中…" : "备份"}
+            </Action>
           </div>
         </div>
       </div>
@@ -285,11 +252,3 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   );
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
-}

@@ -3,8 +3,8 @@ use std::path::Path;
 use crate::db::models::{NewComic, NewPage};
 use crate::error::AppError;
 use crate::parser::{
-    comicinfo, is_image_file, natural_sort_strings, title_from_path, ComicParser,
-    MAX_ARCHIVE_ENTRIES, MAX_PAGE_BYTES,
+    comicinfo, is_image_file, natural_sort_strings, ComicParser, MAX_ARCHIVE_ENTRIES,
+    MAX_PAGE_BYTES,
 };
 
 pub struct CbrParser;
@@ -45,29 +45,8 @@ impl ComicParser for CbrParser {
 
         natural_sort_strings(&mut image_entries);
 
-        let mut pages = Vec::new();
-        for (idx, path_in_archive) in image_entries.iter().enumerate() {
-            pages.push(NewPage {
-                index: idx as i64,
-                path: path_in_archive.clone(),
-                width: None,
-                height: None,
-            });
-        }
+        let (mut comic, pages) = crate::parser::parsed_comic(path, "cbr", image_entries);
 
-        let mut comic = NewComic {
-            title: title_from_path(path),
-            author: None,
-            description: None,
-            cover_path: pages.first().map(|p| p.path.clone()),
-            file_path: path.to_string_lossy().to_string(),
-            format: "cbr".to_string(),
-            page_count: pages.len() as i64,
-            is_manga: false,
-            bookmark_data: None,
-            tags: Vec::new(),
-            content_fingerprint: None,
-        };
         if let Some(metadata) = read_comic_info(path).ok().flatten() {
             if let Ok(info) = comicinfo::parse(&metadata) {
                 comicinfo::apply(&mut comic, info);

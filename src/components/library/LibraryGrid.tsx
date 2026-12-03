@@ -1,5 +1,9 @@
+import { formatError } from "../../lib/utils";
+import { Action, Choice } from "../ui/Controls";
 import { useAtom } from "jotai";
-import { CheckSquare, Library, ListChecks, RefreshCw, Search, Settings, Trash2, X, FolderPlus } from "lucide-react";
+import { NetworkSources } from "./NetworkSources";
+import { CheckSquare, ListChecks, RefreshCw, Search, Settings, Trash2, X, FolderPlus } from "lucide-react";
+import catMangaLogo from "../../assets/CatManga-Selected.png";
 import { useCallback, useEffect, useState } from "react";
 import { useLibrary } from "../../hooks/useLibrary";
 import { settingsAtom } from "../../state/settingsAtom";
@@ -33,6 +37,7 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
     error,
     filter,
     setFilter,
+    importPaths,
     addFiles,
     addFolder,
     refresh,
@@ -97,14 +102,13 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
     });
   }, [comics]);
 
-  const moveSelected = useCallback(async (value: string) => {
-    if (selectedIds.size === 0 || moving) return;
+  const runSelectedAction = useCallback(async (action: () => Promise<unknown> | undefined) => {
     setMoving(true);
     setMoveError(null);
     try {
-      const collectionId = value === "__none__" ? null : Number(value);
-      if (value !== "__none__" && !Number.isSafeInteger(collectionId)) return;
-      await moveComicsToCollection([...selectedIds], collectionId);
+      const pending = action();
+      if (!pending) return;
+      await pending;
       setSelectedIds(new Set());
       setSelectMode(false);
       await refresh(false, false);
@@ -113,7 +117,16 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
     } finally {
       setMoving(false);
     }
-  }, [moving, refresh, selectedIds]);
+  }, [refresh]);
+
+  const moveSelected = useCallback(async (value: string) => {
+    if (selectedIds.size === 0 || moving) return;
+    await runSelectedAction(() => {
+      const collectionId = value === "__none__" ? null : Number(value);
+      if (value !== "__none__" && !Number.isSafeInteger(collectionId)) return;
+      return moveComicsToCollection([...selectedIds], collectionId);
+    });
+  }, [moving, runSelectedAction, selectedIds]);
 
   const changeTagOnSelected = useCallback(async (value: string) => {
     const [action, rawTagId] = value.split(":");
@@ -124,40 +137,15 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
       !Number.isSafeInteger(tagId) ||
       (action !== "add" && action !== "remove")
     ) return;
-    setMoving(true);
-    setMoveError(null);
-    try {
-      if (action === "add") await addTagToComics([...selectedIds], tagId);
-      else await removeTagFromComics([...selectedIds], tagId);
-      setSelectedIds(new Set());
-      setSelectMode(false);
-      await refresh(false, false);
-    } catch (reason) {
-      setMoveError(formatError(reason));
-    } finally {
-      setMoving(false);
-    }
-  }, [moving, refresh, selectedIds]);
+    await runSelectedAction(() =>
+      (action === "add" ? addTagToComics : removeTagFromComics)([...selectedIds], tagId)
+    );
+  }, [moving, runSelectedAction, selectedIds]);
 
   const changeReadStateOnSelected = useCallback(async (value: string) => {
-    if (
-      selectedIds.size === 0 ||
-      moving ||
-      (value !== "unread" && value !== "finished")
-    ) return;
-    setMoving(true);
-    setMoveError(null);
-    try {
-      await setComicsReadState([...selectedIds], value);
-      setSelectedIds(new Set());
-      setSelectMode(false);
-      await refresh(false, false);
-    } catch (reason) {
-      setMoveError(formatError(reason));
-    } finally {
-      setMoving(false);
-    }
-  }, [moving, refresh, selectedIds]);
+    if (selectedIds.size === 0 || moving || (value !== "unread" && value !== "finished")) return;
+    await runSelectedAction(() => setComicsReadState([...selectedIds], value));
+  }, [moving, runSelectedAction, selectedIds]);
 
   const removeSelected = useCallback(async () => {
     if (selectedIds.size === 0 || moving) return;
@@ -166,36 +154,23 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
       { title: "Remove comics", kind: "warning" }
     );
     if (!accepted) return;
-    setMoving(true);
-    setMoveError(null);
-    try {
-      await removeComics([...selectedIds]);
-      setSelectedIds(new Set());
-      setSelectMode(false);
-      await refresh(false, false);
-    } catch (reason) {
-      setMoveError(formatError(reason));
-    } finally {
-      setMoving(false);
-    }
-  }, [moving, refresh, selectedIds]);
+    await runSelectedAction(() => removeComics([...selectedIds]));
+  }, [moving, runSelectedAction, selectedIds]);
 
   return (
     <div className="flex h-full w-full overflow-hidden">
       <CollectionSidebar filter={filter} onChange={setFilter} />
-      <div className="app-surface flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-[4.25rem] items-center justify-between gap-4 border-b border-border bg-background/80 px-5 py-3 backdrop-blur-xl lg:px-7">
+      <div className="cat-shelf app-surface flex min-w-0 flex-1 flex-col">
+        <header className="cat-shelf-header flex min-h-[4.25rem] items-center justify-between gap-4 border-b border-border bg-background/80 px-5 py-3 backdrop-blur-xl lg:px-7">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-lg shadow-primary/20">
-              <Library className="h-[18px] w-[18px]" strokeWidth={2.5} />
-            </div>
+            <img className="cat-brand-mark h-9 w-9 shrink-0" src={catMangaLogo} alt="" width={36} height={36} />
             <div className="header-identity-copy min-w-0">
-              <h1 className="truncate text-[15px] font-extrabold tracking-tight text-foreground">MangaViewer</h1>
-              <p className="truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Your personal shelf</p>
+              <h1 className="truncate text-[15px] font-extrabold tracking-tight text-foreground">CatManga</h1>
+              <p className="truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">漫画阅读器</p>
             </div>
           </div>
           <div className="flex min-w-0 items-center gap-2">
-            <label className="header-search relative hidden min-w-0 items-center sm:flex">
+            <label className="header-search relative flex min-w-0 items-center">
               <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" />
               <input
                 type="search"
@@ -203,41 +178,33 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
                 onChange={(event) =>
                   setFilter({ ...filter, query: event.target.value || undefined })
                 }
-                placeholder="Search comics"
-                aria-label="Search comics"
-                className="control w-40 pl-9 pr-3 text-sm placeholder:text-muted-foreground/70 lg:w-56"
+                placeholder="搜索漫画"
+                aria-label="搜索漫画"
+                className="cm-control cm-search"
               />
             </label>
-            <select
-              value={`${filter.sortBy ?? "added"}:${filter.sortOrder ?? "desc"}`}
-              onChange={(event) => {
-                const [sortBy, sortOrder] = event.target.value.split(":");
-                setFilter({
-                  ...filter,
-                  sortBy: sortBy as NonNullable<typeof filter.sortBy>,
-                  sortOrder: sortOrder as NonNullable<typeof filter.sortOrder>,
-                });
+            <Choice label="排序" className="cm-sort" value={`${filter.sortBy ?? "added"}:${filter.sortOrder ?? "desc"}`}
+              items={[
+                {value:"added:desc",label:"最近添加"}, {value:"title:asc",label:"书名升序"},
+                {value:"title:desc",label:"书名降序"}, {value:"updated:desc",label:"最近更新"},
+                {value:"lastRead:desc",label:"最近阅读"}, {value:"progress:desc",label:"进度从高到低"},
+                {value:"progress:asc",label:"进度从低到高"},
+              ]}
+              onChange={(v) => {
+                const [sortBy, sortOrder] = v.split(":");
+                setFilter({...filter, sortBy:sortBy as NonNullable<typeof filter.sortBy>,sortOrder:sortOrder as NonNullable<typeof filter.sortOrder>});
               }}
-              aria-label="Sort comics"
-              className="control hidden max-w-40 px-2.5 text-xs font-medium md:block"
-            >
-              <option value="added:desc">Recently added</option>
-              <option value="title:asc">Title A-Z</option>
-              <option value="title:desc">Title Z-A</option>
-              <option value="updated:desc">Recently updated</option>
-              <option value="lastRead:desc">Recently read</option>
-              <option value="progress:desc">Most progress</option>
-              <option value="progress:asc">Least progress</option>
-            </select>
-            <button
+            />
+
+            <Action
               type="button"
-              className="icon-button"
+              tone="icon"
               onClick={() => void refresh()}
-              title="Refresh library"
-              aria-label="Refresh library"
+              title="刷新书架"
+              aria-label="刷新书架"
             >
               <RefreshCw className="h-4 w-4" />
-            </button>
+            </Action>
             {selectMode && selectedIds.size > 0 && (
               <select
                 value=""
@@ -285,15 +252,15 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
               </select>
             )}
             {selectMode && comics.length > 0 && (
-              <button
+              <Action
                 type="button"
-                className="icon-button"
+                tone="icon"
                 onClick={toggleAllVisible}
                 title={selectedIds.size === comics.length ? "Clear selection" : "Select all visible comics"}
                 aria-label={selectedIds.size === comics.length ? "Clear selection" : "Select all visible comics"}
               >
                 <ListChecks className="h-4 w-4" />
-              </button>
+              </Action>
             )}
             {selectMode && selectedIds.size > 0 && (
               <select
@@ -309,7 +276,7 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
               </select>
             )}
             {selectMode && selectedIds.size > 0 && (
-              <button
+              <Action
                 type="button"
                 className="icon-button hover:text-destructive"
                 onClick={() => void removeSelected()}
@@ -318,68 +285,54 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
                 aria-label="Remove selected comics"
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </Action>
             )}
-            <button
+            <Action
               type="button"
-              className={`icon-button ${selectMode ? "border-border bg-secondary text-secondary-foreground" : ""}`}
+              tone="icon" className={` ${selectMode ? "border-border bg-secondary text-secondary-foreground" : ""}`}
               onClick={toggleSelectMode}
               title={selectMode ? "Exit selection mode" : "Select comics"}
               aria-label={selectMode ? "Exit selection mode" : "Select comics"}
               aria-pressed={selectMode}
             >
               {selectMode ? <X className="h-4 w-4" /> : <CheckSquare className="h-4 w-4" />}
-            </button>
-            <button
-              className="button-primary header-add-files"
+            </Action>
+            <Action
+              className="header-add-files"
               onClick={addFiles}
             >
               <FolderPlus className="h-4 w-4" />
-              Add Files
-            </button>
-            <button
-              className="button-secondary header-add-folder"
+              添加文件
+            </Action>
+            <Action
+              tone="primary" className="header-add-folder"
               onClick={addFolder}
             >
-              Add Folder
-            </button>
-            {onOpenSettings && (
-              <button
+              添加目录
+            </Action>
+            <NetworkSources importPaths={importPaths} />
+{onOpenSettings && (
+              <Action
                 type="button"
-                className="icon-button"
+                tone="icon"
                 onClick={onOpenSettings}
-                title="Open settings"
-                aria-label="Open settings"
+                title="打开设置"
+                aria-label="打开设置"
               >
                 <Settings className="h-4 w-4" />
-              </button>
+              </Action>
             )}
           </div>
         </header>
 
         <div className="flex-1 overflow-y-auto px-5 pb-8 pt-5 lg:px-7">
-          <section className="library-hero mb-6 flex items-end p-5 sm:p-6">
-            <div className="relative z-[1] max-w-lg">
-              <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-[#67d9d0]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#67d9d0] shadow-[0_0_12px_#67d9d0]" />
-                Reading room / 01
-              </div>
-              <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">Every chapter has a place.</h2>
-              <p className="mt-1 max-w-md text-xs leading-relaxed text-white/65 sm:text-sm">A little light for the next chapter.</p>
-            </div>
-            <div className="relative z-[1] ml-auto hidden items-center gap-2 text-right sm:flex">
-              <div>
-                <p className="text-2xl font-black text-white">{comics.length.toString().padStart(2, "0")}</p>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/55">in view</p>
-              </div>
-            </div>
-          </section>
-          <div className="mb-4 flex items-end justify-between gap-3">
+
+          <div className="cat-shelf-heading mb-4 flex items-end justify-between gap-3">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Your shelf</p>
+              
               <h2 className="mt-1 text-xl font-extrabold tracking-tight text-foreground">{filterTitle(filter)}</h2>
             </div>
-            <p className="pb-0.5 text-xs font-medium text-muted-foreground">{comics.length} {comics.length === 1 ? "title" : "titles"}</p>
+            <p className="pb-0.5 text-xs font-medium text-muted-foreground">{comics.length} 本</p>
           </div>
           {error && (
             <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -414,9 +367,9 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
               )}
             </div>
           ) : comics.length === 0 ? (
-            <EmptyState onAddFiles={addFiles} onAddFolder={addFolder} />
+            <EmptyState onAddFiles={addFiles} onAddFolder={addFolder} onClear={filter.query ? () => setFilter({...filter,query:undefined}) : undefined} />
           ) : (
-            <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
+            <div className="cat-books">
               {comics.map((comic) => (
                 <ComicCard
                   key={comic.id}
@@ -438,29 +391,20 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
   );
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
-}
-
 function filterTitle(filter: { status?: string; collectionId?: number; tagId?: number; query?: string }) {
-  if (filter.query) return `Search results for ${filter.query}`;
-  if (filter.collectionId !== undefined) return "Collection view";
-  if (filter.tagId !== undefined) return "Tagged titles";
+  if (filter.query) return `搜索：${filter.query}`;
+  if (filter.collectionId !== undefined) return "收藏夹";
+  if (filter.tagId !== undefined) return "标签书目";
   switch (filter.status) {
     case "reading":
-      return "Continue reading";
+      return "继续阅读";
     case "unread":
-      return "Unread titles";
+      return "未读";
     case "finished":
-      return "Finished titles";
+      return "已读完";
     case "favorite":
-      return "Favorites";
+      return "喜欢";
     default:
-      return "All titles";
+      return "全部漫画";
   }
 }

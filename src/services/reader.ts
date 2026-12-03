@@ -1,9 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export async function getPageImage(comicId: number, pageIndex: number): Promise<string> {
-  return invoke<string>("get_page_image", { comicId, pageIndex });
+  return toWebviewUrl(await invoke<string>("get_page_image", { comicId, pageIndex }));
 }
 
 export async function getThumbnail(comicId: number, thumbnailSize: number): Promise<string> {
-  return invoke<string>("get_thumbnail", { comicId, thumbnailSize });
+  return toWebviewUrl(await invoke<string>("get_thumbnail", { comicId, thumbnailSize }));
+}
+ 
+function toWebviewUrl(url: string) {
+  return /Windows/.test(navigator.userAgent) ? url.replace(/^manga:\/\//, "http://manga.localhost/") : url;
 }

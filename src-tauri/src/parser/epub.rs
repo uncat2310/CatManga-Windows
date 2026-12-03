@@ -8,9 +8,7 @@ use quick_xml::Reader;
 
 use crate::db::models::{NewComic, NewPage};
 use crate::error::AppError;
-use crate::parser::{
-    is_image_file, title_from_path, ComicParser, MAX_ARCHIVE_ENTRIES, MAX_PAGE_BYTES,
-};
+use crate::parser::{is_image_file, ComicParser, MAX_ARCHIVE_ENTRIES, MAX_PAGE_BYTES};
 
 const MAX_METADATA_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -104,30 +102,11 @@ impl ComicParser for EpubParser {
             return Err(AppError::Parse("No comic images found in EPUB".to_string()));
         }
 
-        let pages: Vec<_> = image_paths
-            .into_iter()
-            .enumerate()
-            .map(|(index, path)| NewPage {
-                index: index as i64,
-                path,
-                width: None,
-                height: None,
-            })
-            .collect();
-        let comic = NewComic {
-            title: package.title.unwrap_or_else(|| title_from_path(path)),
-            author: package.author,
-            description: None,
-            cover_path: pages.first().map(|page| page.path.clone()),
-            file_path: path.to_string_lossy().to_string(),
-            format: "epub".to_string(),
-            page_count: pages.len() as i64,
-            is_manga: false,
-            bookmark_data: None,
-            tags: Vec::new(),
-            content_fingerprint: None,
-        };
-
+        let (mut comic, pages) = crate::parser::parsed_comic(path, "epub", image_paths);
+        if let Some(title) = package.title {
+            comic.title = title;
+        }
+        comic.author = package.author;
         Ok((comic, pages))
     }
 

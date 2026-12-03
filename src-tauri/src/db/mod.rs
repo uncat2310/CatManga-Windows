@@ -102,103 +102,98 @@ pub fn get_comics(db: &DbState, filter: ComicFilter) -> Result<Vec<Comic>, AppEr
     };
 
     let sql = format!(
-        "SELECT id, title, author, description, cover_path, file_path, format, page_count, current_page, is_manga, is_favorite, created_at, updated_at, last_read_at, is_available, availability_error FROM comics WHERE {} ORDER BY {} {}",
+        "SELECT {COMIC_COLUMNS} FROM comics WHERE {} ORDER BY {} {}",
         where_clause, sort_by, sort_order
     );
 
-    let comic_mapper = |row: &rusqlite::Row| {
-        Ok(Comic {
-            id: row.get(0)?,
-            title: row.get(1)?,
-            author: row.get(2)?,
-            description: row.get(3)?,
-            cover_path: row.get(4)?,
-            file_path: row.get(5)?,
-            format: row.get(6)?,
-            page_count: row.get(7)?,
-            current_page: row.get(8)?,
-            is_manga: row.get(9)?,
-            is_favorite: row.get(10)?,
-            created_at: row.get(11)?,
-            updated_at: row.get(12)?,
-            last_read_at: row.get(13)?,
-            is_available: row.get(14)?,
-            availability_error: row.get(15)?,
-            tags: Vec::new(),
-        })
-    };
-
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(query_params.iter()), comic_mapper)?;
+    let rows = stmt.query_map(params_from_iter(query_params.iter()), comic_from_row)?;
     let mut comics = Vec::new();
     for row in rows {
         comics.push(row?);
     }
     drop(stmt);
-    let tags_by_comic = get_comic_tags_batch(&conn)?;
+    if comics.is_empty() {
+        return Ok(comics);
+    }
+    let mut tags_by_comic = get_comic_tags_batch(&conn, &comics)?;
     for comic in &mut comics {
-        comic.tags = tags_by_comic.get(&comic.id).cloned().unwrap_or_default();
+        comic.tags = tags_by_comic.remove(&comic.id).unwrap_or_default();
     }
     Ok(comics)
 }
 
-fn get_comic_tags_batch(conn: &Connection) -> Result<HashMap<i64, Vec<String>>, AppError> {
-    let mut stmt = conn.prepare(
-        "SELECT comic_tags.comic_id, tags.name
-         FROM tags
-         JOIN comic_tags ON comic_tags.tag_id = tags.id
-         ORDER BY comic_tags.comic_id, tags.name COLLATE NOCASE",
-    )?;
-    let rows = stmt.query_map([], |row| {
+fn get_comic_tags_batch(
+    conn: &Connection,
+    comics: &[Comic],
+) -> Result<HashMap<i64, Vec<String>>, AppError> {
+    // Small/filtered shelves use the comic_id index. Prefer a sequential scan for large full shelves.
+    let ids: Vec<i64> = if comics.len() <= 256 {
+        comics.iter().map(|c| c.id).collect()
+    } else {
+        Vec::new()
+    };
+    let predicate = if ids.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "WHERE comic_tags.comic_id IN ({})",
+            std::iter::repeat_n("?", ids.len())
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let mut stmt=conn.prepare_cached(&format!("SELECT comic_tags.comic_id, tags.name FROM tags JOIN comic_tags ON comic_tags.tag_id = tags.id {predicate} ORDER BY comic_tags.comic_id, tags.name COLLATE NOCASE"))?;
+    let mut by_comic: HashMap<i64, Vec<String>> = HashMap::new();
+    for row in stmt.query_map(params_from_iter(ids), |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut tags_by_comic: HashMap<i64, Vec<String>> = HashMap::new();
-    for row in rows {
-        let (comic_id, tag) = row?;
-        tags_by_comic.entry(comic_id).or_default().push(tag);
+    })? {
+        let (id, tag) = row?;
+        by_comic.entry(id).or_default().push(tag);
     }
-    Ok(tags_by_comic)
+    Ok(by_comic)
 }
 
 fn escape_like_pattern(value: &str) -> String {
-    value
-        .chars()
-        .flat_map(|character| match character {
-            '\\' => ['\\', '\\'].into_iter().collect::<Vec<_>>(),
-            '%' => ['\\', '%'].into_iter().collect::<Vec<_>>(),
-            '_' => ['\\', '_'].into_iter().collect::<Vec<_>>(),
-            character => [character].into_iter().collect::<Vec<_>>(),
-        })
-        .collect()
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
+const COMIC_COLUMNS: &str = "id, title, author, description, cover_path, file_path, format, page_count, current_page, is_manga, is_favorite, created_at, updated_at, last_read_at, is_available, availability_error";
+fn comic_from_row(row: &rusqlite::Row) -> rusqlite::Result<Comic> {
+    Ok(Comic {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        author: row.get(2)?,
+        description: row.get(3)?,
+        cover_path: row.get(4)?,
+        file_path: row.get(5)?,
+        format: row.get(6)?,
+        page_count: row.get(7)?,
+        current_page: row.get(8)?,
+        is_manga: row.get(9)?,
+        is_favorite: row.get(10)?,
+        created_at: row.get(11)?,
+        updated_at: row.get(12)?,
+        last_read_at: row.get(13)?,
+        is_available: row.get(14)?,
+        availability_error: row.get(15)?,
+        tags: Vec::new(),
+    })
 }
 
 pub fn get_comic(db: &DbState, id: i64) -> Result<Comic, AppError> {
     let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
-    let mut stmt = conn.prepare(
-        "SELECT id, title, author, description, cover_path, file_path, format, page_count, current_page, is_manga, is_favorite, created_at, updated_at, last_read_at, is_available, availability_error FROM comics WHERE id = ?1"
-    )?;
+    let mut stmt =
+        conn.prepare_cached(&format!("SELECT {COMIC_COLUMNS} FROM comics WHERE id = ?1"))?;
     let comic = stmt
-        .query_row([id], |row| {
-            Ok(Comic {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                author: row.get(2)?,
-                description: row.get(3)?,
-                cover_path: row.get(4)?,
-                file_path: row.get(5)?,
-                format: row.get(6)?,
-                page_count: row.get(7)?,
-                current_page: row.get(8)?,
-                is_manga: row.get(9)?,
-                is_favorite: row.get(10)?,
-                created_at: row.get(11)?,
-                updated_at: row.get(12)?,
-                last_read_at: row.get(13)?,
-                is_available: row.get(14)?,
-                availability_error: row.get(15)?,
-                tags: Vec::new(),
-            })
-        })
+        .query_row([id], comic_from_row)
         .map_err(|_| AppError::NotFound(format!("Comic {} not found", id)))?;
     let mut comic = comic;
     comic.tags = get_comic_tags_from_connection(&conn, comic.id)?;
@@ -273,6 +268,7 @@ pub fn refresh_comic_content(
     pages: &[NewPage],
     content_fingerprint: &str,
 ) -> Result<(), AppError> {
+    verify_new_pages(comic, pages)?;
     let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let old_page_count: i64 = conn
         .query_row(
@@ -341,20 +337,7 @@ pub fn refresh_comic_content(
         return Err(AppError::NotFound(format!("Comic {comic_id} not found")));
     }
     tx.execute("DELETE FROM pages WHERE comic_id = ?1", [comic_id])?;
-    {
-        let mut stmt = tx.prepare(
-            "INSERT INTO pages (comic_id, idx, path, width, height) VALUES (?1, ?2, ?3, ?4, ?5)",
-        )?;
-        for page in pages {
-            stmt.execute(params![
-                comic_id,
-                page.index,
-                page.path,
-                page.width,
-                page.height
-            ])?;
-        }
-    }
+    put_pages(&tx, comic_id, pages)?;
     tx.execute("DELETE FROM comic_tags WHERE comic_id = ?1", [comic_id])?;
     for tag_name in &tag_names {
         let tag_name = tag_name.trim();
@@ -546,12 +529,44 @@ pub fn get_page_source(
     .ok_or_else(|| AppError::InvalidPage(format!("page {page_index} out of range")))
 }
 
+fn verify_new_pages(comic: &NewComic, pages: &[NewPage]) -> Result<(), AppError> {
+    if pages.is_empty()
+        || comic.page_count != pages.len() as i64
+        || pages.iter().enumerate().any(|(i, p)| p.index != i as i64)
+    {
+        return Err(AppError::Parse(
+            "Comic page list must be nonempty, dense and correctly counted".to_string(),
+        ));
+    }
+    Ok(())
+}
+fn put_pages(
+    tx: &rusqlite::Transaction<'_>,
+    comic_id: i64,
+    pages: &[NewPage],
+) -> Result<(), AppError> {
+    let mut stmt = tx.prepare_cached(
+        "INSERT INTO pages (comic_id, idx, path, width, height) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for page in pages {
+        stmt.execute(params![
+            comic_id,
+            page.index,
+            page.path,
+            page.width,
+            page.height
+        ])?;
+    }
+    Ok(())
+}
+
 pub fn insert_comic_with_pages(
     db: &DbState,
     comic: &NewComic,
     pages: &[NewPage],
     collection_id: Option<i64>,
 ) -> Result<i64, AppError> {
+    verify_new_pages(comic, pages)?;
     let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let tx = conn.transaction()?;
     tx.execute(
@@ -572,20 +587,7 @@ pub fn insert_comic_with_pages(
     )?;
     let comic_id = tx.last_insert_rowid();
 
-    {
-        let mut stmt = tx.prepare(
-            "INSERT INTO pages (comic_id, idx, path, width, height) VALUES (?1, ?2, ?3, ?4, ?5)",
-        )?;
-        for page in pages {
-            stmt.execute(params![
-                comic_id,
-                page.index,
-                page.path,
-                page.width,
-                page.height
-            ])?;
-        }
-    }
+    put_pages(&tx, comic_id, pages)?;
 
     if let Some(collection_id) = collection_id {
         tx.execute(
@@ -1356,5 +1358,73 @@ mod tests {
             get_comic(&db, second).expect("read second").tags,
             vec!["Added"]
         );
+    }
+}
+
+#[cfg(test)]
+mod invariants {
+    use super::*;
+    use crate::parser::parsed_comic;
+
+    #[test]
+    fn page_sequence_is_dense_and_malformed_insert_rolls_back() {
+        let d = tempfile::tempdir().unwrap();
+        let db = init_db(d.path().to_owned()).unwrap();
+        for n in 1..=55 {
+            let path = PathBuf::from(format!("fixture-{n}.cbz"));
+            let (book, mut pages) = parsed_comic(&path, "cbz", (0..n).map(|i| format!("{i}.jpg")));
+            let last = pages.len() - 1;
+            pages[last].index = -1;
+            assert!(insert_comic_with_pages(&db, &book, &pages, None).is_err());
+            pages[last].index = last as i64;
+            let id = insert_comic_with_pages(&db, &book, &pages, None).unwrap();
+            let all = get_pages(&db, id).unwrap();
+            assert_eq!(all.len(), n);
+            for p in [-100, 0, 1, n as i64 - 1, n as i64 + 9] {
+                update_progress(&db, id, p).unwrap();
+                assert_eq!(
+                    get_comic(&db, id).unwrap().current_page,
+                    p.clamp(0, n as i64 - 1)
+                );
+            }
+        }
+        assert_eq!(get_comics(&db, ComicFilter::default()).unwrap().len(), 55);
+    }
+
+    #[test]
+    fn tag_hydration_matches_unfiltered_oracle_for_empty_and_filtered_shelves() {
+        let d = tempfile::tempdir().unwrap();
+        let db = init_db(d.path().to_owned()).unwrap();
+        for n in 0..270 {
+            let path = PathBuf::from(format!("book-{n:03}.cbz"));
+            let (mut book, pages) = parsed_comic(&path, "cbz", ["0.jpg".into()]);
+            if n % 3 != 0 {
+                book.tags = vec![format!("tag-{}", n % 17), "common".into()];
+            }
+            insert_comic_with_pages(&db, &book, &pages, None).unwrap();
+        }
+        let full = get_comics(&db, ComicFilter::default()).unwrap();
+        for q in ["no-fixture", "book-001", "book-02", "tag-3", "common"] {
+            let result = get_comics(
+                &db,
+                ComicFilter {
+                    query: Some(q.into()),
+                    ..ComicFilter::default()
+                },
+            )
+            .unwrap();
+            let expected: HashMap<_, _> = full
+                .iter()
+                .filter(|c| c.title.contains(q) || c.tags.iter().any(|t| t.contains(q)))
+                .map(|c| (c.id, c.tags.clone()))
+                .collect();
+            assert_eq!(
+                result
+                    .into_iter()
+                    .map(|c| (c.id, c.tags))
+                    .collect::<HashMap<_, _>>(),
+                expected
+            );
+        }
     }
 }

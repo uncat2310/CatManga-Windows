@@ -28,7 +28,7 @@ export function NavigationOverlay({
         "pointer-events-none absolute inset-0 flex flex-col justify-between transition-opacity duration-300",
         visible ? "opacity-100" : "opacity-0"
       )}
-      aria-hidden={!visible}
+      data-reader-chrome="" aria-hidden={!visible}
       inert={!visible}
     >
       <div className="pointer-events-auto flex items-center justify-between bg-gradient-to-b from-[#090a12]/85 via-[#090a12]/45 to-transparent px-4 py-4">
@@ -40,16 +40,16 @@ export function NavigationOverlay({
           <button
             className="rounded-[6px] border border-white/10 bg-black/15 p-2 text-white/80 backdrop-blur-sm transition hover:bg-white/15 hover:text-white"
             onClick={onToggleFullscreen}
-            title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-            aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            title={fullscreen ? "退出全屏（F / Esc）" : "进入全屏（F）"}
+            aria-label={fullscreen ? "退出全屏" : "进入全屏"}
           >
             {fullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
           </button>
           <button
             className="rounded-[6px] border border-white/10 bg-black/15 p-2 text-white/80 backdrop-blur-sm transition hover:bg-white/15 hover:text-white"
             onClick={onClose}
-            title="Close reader"
-            aria-label="Close reader"
+            title="返回书架"
+            aria-label="返回书架"
           >
             <X className="h-5 w-5" />
           </button>

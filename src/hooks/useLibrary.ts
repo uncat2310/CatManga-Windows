@@ -1,3 +1,4 @@
+import { formatError } from "../lib/utils";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -11,7 +12,7 @@ import {
 import { libraryComicsAtom, libraryFilterAtom, libraryLoadingAtom } from "../state/libraryAtom";
 import { confirm, open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { LibraryScanProgress } from "../types";
 
@@ -125,7 +126,7 @@ export function useLibrary() {
         multiple: true,
         directory: false,
         filters: [
-          { name: "Comics", extensions: ["cbz", "cbr", "epub", "pdf", "zip", "rar"] },
+          { name: "Comics", extensions: ["cbz", "cbr", "epub", "pdf", "zip", "rar", "7z", "cb7"] },
           { name: "All files", extensions: ["*"] },
         ],
       });
@@ -144,7 +145,7 @@ export function useLibrary() {
         directory: true,
       });
       if (selected && typeof selected === "string") {
-        await importPaths([selected]);
+        const books=await invoke<string[]>("scan_source",{path:selected}); if (!books.length) {setError("没有找到图片目录、漫画压缩包或 PDF。"); return;} await importPaths(books);
       }
     } catch (err) {
       setError(formatError(err));
@@ -153,7 +154,7 @@ export function useLibrary() {
 
   const handleDrop = useCallback(async (paths: string[]) => {
     try {
-      await importPaths(paths);
+      const groups=await Promise.all(paths.map(path=>invoke<string[]>("scan_source",{path}))); const books=groups.flat(); if(books.length) await importPaths(books); else setError("没有识别到漫画。");
     } catch (err) {
       setError(formatError(err));
     }
@@ -224,6 +225,7 @@ export function useLibrary() {
     setFilter,
     refresh,
     cancelRefresh,
+    importPaths,
     addFiles,
     addFolder,
     handleDrop,
@@ -232,11 +234,3 @@ export function useLibrary() {
   };
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
-}

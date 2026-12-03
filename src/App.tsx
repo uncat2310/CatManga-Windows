@@ -5,6 +5,7 @@ import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { useSettings } from "./hooks/useSettings";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { cn } from "./lib/utils";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 function App() {
   const [readerComicId, setReaderComicId] = useState<number | null>(null);
@@ -33,6 +34,24 @@ function App() {
   const lightTheme =
     settings.theme === "light" || (settings.theme === "system" && systemTheme === "light");
 
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.cmTheme = lightTheme ? "light" : "dark";
+    if (!isTauri()) return;
+    const contrast = window.matchMedia("(forced-colors: active)");
+    const syncCaption = () => {
+      const styles = getComputedStyle(root);
+      const rgb = (name: string) => Number.parseInt(styles.getPropertyValue(name).trim().slice(1), 16);
+      void invoke("sync_window_caption", {
+        background: contrast.matches ? null : rgb("--cm-caption"),
+        foreground: contrast.matches ? null : rgb("--cm-caption-text"),
+        dark: !lightTheme && !contrast.matches,
+      }).catch((error) => console.warn("Unable to sync native title bar", error));
+    };
+    syncCaption();
+    contrast.addEventListener("change", syncCaption);
+    return () => contrast.removeEventListener("change", syncCaption);
+  }, [lightTheme]);
   useKeyboardShortcuts(
     {
       "meta+,": openSettings,
@@ -43,8 +62,8 @@ function App() {
 
   return (
     <div
-      className={cn(
-        "h-screen w-screen overflow-hidden",
+      data-theme={lightTheme ? "light" : "dark"} className={cn(
+        "h-screen w-screen overflow-hidden text-foreground",
         lightTheme ? "light" : ""
       )}
     >

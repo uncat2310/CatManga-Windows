@@ -36,8 +36,8 @@ describe("SettingsPanel", () => {
     launcher.focus();
     fireEvent.click(launcher);
 
-    const close = screen.getByRole("button", { name: "Close settings" });
-    const lastControl = screen.getByRole("button", { name: "Back Up" });
+    const close = screen.getByRole("button", { name: "关闭设置" });
+    const lastControl = screen.getByRole("button", { name: "备份" });
     expect(close).toHaveFocus();
 
     close.focus();
@@ -57,10 +57,10 @@ describe("SettingsPanel", () => {
     mocks.backupLibrary.mockResolvedValue(undefined);
     render(<SettingsPanel open onClose={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Back Up" }));
+    fireEvent.click(screen.getByRole("button", { name: "备份" }));
     await waitFor(() => {
       expect(mocks.backupLibrary).toHaveBeenCalledWith("/tmp/library.sqlite3");
     });
-    expect(screen.getByText("Library backup created")).toBeInTheDocument();
+    expect(screen.getByText("书库备份已创建")).toBeInTheDocument();
   });
 });

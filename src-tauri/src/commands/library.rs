@@ -1,3 +1,4 @@
+use crate::parser::ComicFormat;
 use std::collections::hash_map::DefaultHasher;
 use std::fs::File;
 use std::hash::{Hash, Hasher};
@@ -89,8 +90,7 @@ pub async fn add_comic(
         let page_path = first_page.path.clone();
         let canonical_for_thumb = canonical.clone();
         let thumb = tauri::async_runtime::spawn_blocking(move || {
-            let bytes = extract_page(format, &canonical_for_thumb, &page_path)?;
-            generate_thumbnail(&bytes, thumbnail_size)
+            thumbnail_from_file(format, &canonical_for_thumb, &page_path, thumbnail_size)
         })
         .await
         .map_err(|e| AppError::Internal(format!("Thumbnail task failed: {e}")))??;
@@ -508,10 +508,25 @@ fn clear_comic_cache(cache: &CacheState, comic_id: i64) -> Result<(), AppError> 
     Ok(())
 }
 
-pub fn generate_thumbnail(bytes: &[u8], max_size: u32) -> Result<Vec<u8>, AppError> {
-    use image::imageops::FilterType;
+pub fn thumbnail_from_file(
+    format: ComicFormat,
+    path: &Path,
+    page_path: &str,
+    max_size: u32,
+) -> Result<Vec<u8>, AppError> {
+    if format == ComicFormat::Pdf {
+        return thumbnail(crate::parser::pdf::render_page(path, page_path)?, max_size);
+    }
+    let bytes = extract_page(format, path, page_path)?;
+    generate_thumbnail(&bytes, max_size)
+}
 
-    let img = decode_image_limited(bytes)?;
+fn generate_thumbnail(bytes: &[u8], max_size: u32) -> Result<Vec<u8>, AppError> {
+    thumbnail(decode_image_limited(bytes)?, max_size)
+}
+
+fn thumbnail(img: image::DynamicImage, max_size: u32) -> Result<Vec<u8>, AppError> {
+    use image::imageops::FilterType;
     let (w, h) = img.dimensions();
     let ratio = w as f32 / h as f32;
     let (nw, nh) = if w > h {
@@ -519,15 +534,7 @@ pub fn generate_thumbnail(bytes: &[u8], max_size: u32) -> Result<Vec<u8>, AppErr
     } else {
         ((max_size as f32 * ratio) as u32, max_size)
     };
-    let thumb = img.resize(nw, nh, FilterType::Lanczos3);
-    let mut out = Vec::new();
-    thumb
-        .write_to(
-            &mut std::io::Cursor::new(&mut out),
-            image::ImageFormat::Jpeg,
-        )
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok(out)
+    crate::parser::encode_jpeg(&img.resize(nw, nh, FilterType::Lanczos3))
 }
 
 pub fn validate_image(bytes: &[u8]) -> Result<(), AppError> {
@@ -762,5 +769,26 @@ mod tests {
                 validate_image(&thumbnail).expect("validate thumbnail");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod fingerprint_counterexample {
+    #[test]
+    fn edge_samples_are_identical_after_a_middle_only_edit() {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        let length = 3 * super::FINGERPRINT_SAMPLE_BYTES;
+        f.write_all(&vec![0u8; length]).unwrap();
+        f.flush().unwrap();
+        let before = super::sampled_content_hash(f.path(), length as u64).unwrap();
+        f.seek(SeekFrom::Start(super::FINGERPRINT_SAMPLE_BYTES as u64 + 1))
+            .unwrap();
+        f.write_all(&[1]).unwrap();
+        f.flush().unwrap();
+        assert_eq!(
+            before,
+            super::sampled_content_hash(f.path(), length as u64).unwrap()
+        );
     }
 }

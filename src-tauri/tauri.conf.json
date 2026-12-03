@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MangaViewer",
-  "version": "0.1.0",
-  "identifier": "com.itsvic.mangaviewer",
+  "productName": "CatManga Glass Preview",
+  "version": "0.2.0",
+  "identifier": "com.uncat.catmanga.glasspreview",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,11 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "MangaViewer",
+        "title": "CatManga Glass Preview",
         "label": "main",
         "width": 1200,
         "height": 800,
-        "minWidth": 800,
+        "minWidth": 820,
         "minHeight": 600,
         "center": true,
         "transparent": false,
@@ -28,16 +28,19 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "img-src": "'self' manga: asset: http://asset.localhost",
+        "img-src": "'self' manga: http://manga.localhost https://manga.localhost asset: http://asset.localhost data: blob:",
         "style-src": "'self' 'unsafe-inline'",
         "script-src": "'self'",
-        "connect-src": "'self'"
+        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost"
       }
     }
   },
   "bundle": {
-    "active": true,
-    "targets": ["dmg", "msi"],
+    "active": false,
+    "targets": [
+      "dmg",
+      "msi"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

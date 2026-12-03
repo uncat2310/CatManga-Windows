@@ -1,3 +1,4 @@
+import { nextReaderPage, previousReaderPage } from "../../lib/readerMath";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -6,6 +7,7 @@ import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { PageRenderer } from "./PageRenderer";
 import { NavigationOverlay } from "./NavigationOverlay";
 import { ProgressBar } from "./ProgressBar";
+import { ChevronUp } from "lucide-react";
 import { WebtoonViewport, type WebtoonViewportHandle } from "./WebtoonViewport";
 import { cn } from "../../lib/utils";
 
@@ -40,41 +42,27 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
   const wheelNavigationLockedUntilRef = useRef(0);
   const touchStartRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const [immersive, setImmersive] = useState(false);
+  const [windowMessage, setWindowMessage] = useState<string | null>(null);
+  const fullscreenBusyRef = useRef(false);
+  const enteredFullscreenRef = useRef(false);
+  const visible = uiVisible && !immersive;
+  const toggleControls = useCallback(() => {
+    if (immersive || !uiVisible) {
+      setImmersive(false);
+      resetHideTimer();
+    } else {
+      setImmersive(true);
+    }
+  }, [immersive, uiVisible, resetHideTimer]);
+  const keepControlsVisible = useCallback(() => {
+    if (visible) resetHideTimer();
+  }, [visible, resetHideTimer]);
 
   useEffect(() => {
     openComic(comicId);
     return () => closeComic();
   }, [comicId, openComic, closeComic]);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    const appWindow = getCurrentWindow();
-    let cancelled = false;
-    let enteredFullscreen = false;
-
-    void appWindow
-      .isFullscreen()
-      .then(async (alreadyFullscreen) => {
-        if (cancelled || alreadyFullscreen) return;
-        await appWindow.setFullscreen(true);
-        if (cancelled) {
-          await appWindow.setFullscreen(false);
-          return;
-        }
-        enteredFullscreen = true;
-        setFullscreen(true);
-      })
-      .catch(() => {
-        // Reading remains available when the window manager rejects fullscreen.
-      });
-
-    return () => {
-      cancelled = true;
-      if (enteredFullscreen) {
-        void appWindow.setFullscreen(false).catch(() => {});
-      }
-    };
-  }, [comicId]);
 
   useEffect(() => {
     return () => {
@@ -88,24 +76,57 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
     return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
 
-  const toggleFullscreen = useCallback(() => {
-    if (isTauri()) {
-      const appWindow = getCurrentWindow();
-      void appWindow
-        .isFullscreen()
-        .then(async (isFullscreen) => {
-          await appWindow.setFullscreen(!isFullscreen);
-          setFullscreen(!isFullscreen);
-        })
-        .catch(() => {});
-      return;
+  const toggleFullscreen = useCallback(async (wanted?: boolean) => {
+    if (fullscreenBusyRef.current) return;
+    fullscreenBusyRef.current = true;
+    setWindowMessage(null);
+    try {
+      if (isTauri()) {
+        const appWindow = getCurrentWindow();
+        const before = await appWindow.isFullscreen();
+        const next = wanted ?? !before;
+        if (before !== next) await appWindow.setFullscreen(next);
+        const actual = await appWindow.isFullscreen();
+        if (actual !== next) throw new Error("Window did not switch");
+        enteredFullscreenRef.current = actual;
+        setFullscreen(actual);
+      } else {
+        const next = wanted ?? !document.fullscreenElement;
+        if (next && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else if (!next && document.fullscreenElement) await document.exitFullscreen();
+      }
+      setImmersive(false);
+      resetHideTimer();
+    } catch {
+      setWindowMessage("无法切换全屏。请重试，或按 F 再试一次。");
+    } finally {
+      fullscreenBusyRef.current = false;
     }
+  }, [resetHideTimer]);
 
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
+  const handleBack = useCallback(async () => {
+    if (fullscreen && isTauri()) await toggleFullscreen(false);
+    onClose();
+  }, [fullscreen, onClose, toggleFullscreen]);
+  const handleEscape = useCallback(() => {
+    if (fullscreen) void toggleFullscreen(false);
+    else if (immersive) { setImmersive(false); resetHideTimer(); }
+    else onClose();
+  }, [fullscreen, immersive, onClose, resetHideTimer, toggleFullscreen]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const w = getCurrentWindow();
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+    const sync = () => { void w.isFullscreen().then(value => { if (!cancelled) setFullscreen(value); }).catch(() => {}); };
+    sync();
+    void w.onResized(sync).then(unlisten => { if (cancelled) unlisten(); else cleanup = unlisten; }).catch(() => {});
+    return () => {
+      cancelled = true;
+      cleanup?.();
+      if (enteredFullscreenRef.current) void w.setFullscreen(false).catch(() => {});
+    };
   }, []);
 
   const isWebtoon = session?.readingMode === "webtoon";
@@ -150,19 +171,14 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
 
   const navigateNext = useCallback(() => {
     if (!session) return;
-    const targetPage = session.readingMode === "double"
-      ? (doubleSpreadStart(session.currentPage) === 0 ? 1 : doubleSpreadStart(session.currentPage) + 2)
-      : Math.min(session.pages.length - 1, session.currentPage + 1);
+    const targetPage = nextReaderPage(session.currentPage,session.pages.length,session.readingMode === "double");
     if (isWebtoon) scrollWebtoonPage(targetPage, "smooth");
     nextPage();
   }, [isWebtoon, nextPage, scrollWebtoonPage, session]);
 
   const navigatePrevious = useCallback(() => {
     if (!session) return;
-    const spreadStart = doubleSpreadStart(session.currentPage);
-    const targetPage = session.readingMode === "double"
-      ? (spreadStart <= 1 ? 0 : spreadStart - 2)
-      : Math.max(0, session.currentPage - 1);
+    const targetPage = previousReaderPage(session.currentPage,session.readingMode === "double");
     if (isWebtoon) scrollWebtoonPage(targetPage, "smooth");
     prevPage();
   }, [isWebtoon, prevPage, scrollWebtoonPage, session]);
@@ -182,9 +198,10 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
       PageUp: navigatePrevious,
       Home: () => handleSeek(0),
       End: () => session && handleSeek(session.pages.length - 1),
-      f: toggleFullscreen,
-      F: toggleFullscreen,
-      Escape: onClose,
+      f: () => void toggleFullscreen(),
+      F: () => void toggleFullscreen(),
+      F11: () => void toggleFullscreen(),
+      Escape: handleEscape,
       "+": zoomIn,
       "=": zoomIn,
       "-": zoomOut,
@@ -195,8 +212,8 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
       D: toggleReadingMode,
       m: toggleDirection,
       M: toggleDirection,
-      b: resetHideTimer,
-      B: resetHideTimer,
+      b: toggleControls,
+      B: toggleControls,
     }),
     [
       navigateNext,
@@ -204,7 +221,8 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
       handleSeek,
       session,
       toggleFullscreen,
-      onClose,
+      handleEscape,
+      toggleControls,
       zoomIn,
       zoomOut,
       setFitMode,
@@ -219,14 +237,10 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
   // Touchpad / mouse wheel handling
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
-      if (session?.readingMode === "webtoon") {
-        resetHideTimer();
-        return;
-      }
+      if (session?.readingMode === "webtoon") return;
 
       const scrollContainer = pagedScrollRef.current;
       if (scrollContainer && shouldScrollPagedContent(scrollContainer, e.deltaX, e.deltaY)) {
-        resetHideTimer();
         return;
       }
 
@@ -241,7 +255,7 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
         prevPage();
       }
     },
-    [session, nextPage, prevPage, resetHideTimer]
+    [session, nextPage, prevPage]
   );
 
   const handlePointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -315,8 +329,15 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
   return (
     <div
       className={cn("relative flex h-full w-full flex-col", backgroundClass)}
-      onMouseMove={resetHideTimer}
-      onClick={resetHideTimer}
+      data-controls={visible ? "shown" : "hidden"}
+      data-fullscreen={fullscreen ? "true" : "false"}
+      onMouseMove={keepControlsVisible}
+      onClick={(event) => {
+        if (!(event.target instanceof Element) || event.target.closest("button, input, select, [role=slider], [data-reader-chrome]")) return;
+        const box = event.currentTarget.getBoundingClientRect();
+        const x = (event.clientX - box.left) / box.width;
+        if (x >= 0.25 && x <= 0.75) toggleControls();
+      }}
       onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
@@ -340,7 +361,7 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
           fitMode={session.fitMode}
           zoom={session.zoom}
           onPageChange={handleWebtoonPageChange}
-          onInteraction={resetHideTimer}
+          onInteraction={() => { /* scrolling should not bring the controls back */ }}
         />
       ) : (
         <div ref={pagedScrollRef} className="flex min-h-0 flex-1 overflow-auto">
@@ -370,31 +391,44 @@ export function ReaderView({ comicId, shortcutsEnabled = true, onClose }: Reader
         </div>
       )}
 
+      {windowMessage && <div className="absolute top-20 left-1/2 z-30 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-white" role="status">{windowMessage}</div>}
       <NavigationOverlay
-        visible={uiVisible}
+        visible={visible}
         currentPage={session.currentPage}
         totalPages={session.pages.length}
         fullscreen={fullscreen}
         onPrev={session.direction === "rtl" ? navigateNext : navigatePrevious}
         onNext={session.direction === "rtl" ? navigatePrevious : navigateNext}
-        onClose={onClose}
-        onToggleFullscreen={toggleFullscreen}
+        onClose={() => void handleBack()}
+        onToggleFullscreen={() => void toggleFullscreen()}
       />
 
-      <div
-        className={cn(
-          "absolute bottom-0 left-0 right-0 transition-opacity duration-300",
-          uiVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
-        )}
-        inert={!uiVisible}
-      >
-        <ProgressBar
-          current={session.currentPage}
-          total={session.pages.length}
-          onSeek={handleSeek}
-          disabled={!uiVisible}
-        />
-      </div>
+      {visible ? (
+        <div
+          className="absolute bottom-5 left-1/2 z-10 w-max max-w-[calc(100%-2rem)] -translate-x-1/2"
+          data-reader-chrome=""
+          onKeyDown={keepControlsVisible}
+          onPointerDown={keepControlsVisible}
+        >
+          <ProgressBar
+            current={session.currentPage}
+            total={session.pages.length}
+            onSeek={handleSeek} onPrev={navigatePrevious} onNext={navigateNext} onMode={toggleReadingMode} mode={session.readingMode} zoom={session.zoom} onZoomIn={zoomIn} onZoomOut={zoomOut}
+            canNext={nextReaderPage(session.currentPage,session.pages.length,session.readingMode==="double")>session.currentPage}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="cat-reader-capsule"
+          data-reader-chrome=""
+          aria-label="展开阅读工具"
+          title="展开阅读工具（B）"
+          onClick={toggleControls}
+        >
+          <ChevronUp aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

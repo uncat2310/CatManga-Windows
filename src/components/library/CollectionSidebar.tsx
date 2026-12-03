@@ -8,9 +8,9 @@ import {
   Plus,
   Pencil,
   Trash2,
-  Sparkles,
 } from "lucide-react";
-import { cn } from "../../lib/utils";
+import catMangaLogo from "../../assets/CatManga-Selected.png";
+import { cn, formatError } from "../../lib/utils";
 import type { ComicFilter, Tag } from "../../types";
 import {
   createCollection,
@@ -30,11 +30,11 @@ interface CollectionSidebarProps {
 }
 
 const items: { status: ComicFilter["status"]; label: string; icon: typeof Library }[] = [
-  { status: "all", label: "All Comics", icon: Library },
-  { status: "reading", label: "Reading", icon: BookOpen },
-  { status: "unread", label: "Unread", icon: Clock },
-  { status: "finished", label: "Finished", icon: CheckCircle },
-  { status: "favorite", label: "Favorites", icon: Heart },
+  { status: "all", label: "全部漫画", icon: Library },
+  { status: "reading", label: "继续阅读", icon: BookOpen },
+  { status: "unread", label: "未读", icon: Clock },
+  { status: "finished", label: "已读完", icon: CheckCircle },
+  { status: "favorite", label: "喜欢", icon: Heart },
 ];
 
 export function CollectionSidebar({ filter, onChange }: CollectionSidebarProps) {
@@ -164,18 +164,16 @@ export function CollectionSidebar({ filter, onChange }: CollectionSidebarProps) 
   };
 
   return (
-    <aside className="flex w-[13.5rem] shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-[var(--sidebar)] p-3">
+    <aside className="cat-sidebar flex w-[13.5rem] shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-[var(--sidebar)] p-3">
       <div className="mb-5 flex items-center gap-2 px-2 pt-1">
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--mint)] text-[#102022]">
-          <Sparkles className="h-3.5 w-3.5" strokeWidth={2.5} />
-        </div>
+        <img className="cat-brand-mark h-7 w-7 shrink-0" src={catMangaLogo} alt="" width={28} height={28} />
         <div>
-          <p className="text-[11px] font-black uppercase tracking-[0.15em] text-foreground">Manga room</p>
-          <p className="text-[10px] font-medium text-muted-foreground">Your quiet corner</p>
+          <p className="text-[11px] font-black uppercase tracking-[0.15em] text-foreground">书架</p>
+          <p className="text-[10px] font-medium text-muted-foreground">本地与网络</p>
         </div>
       </div>
       <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-        Browse
+        浏览
       </p>
       {items.map((item) => {
         const Icon = item.icon;
@@ -198,7 +196,7 @@ export function CollectionSidebar({ filter, onChange }: CollectionSidebarProps) 
       })}
       <div className="mt-7 flex items-center justify-between px-2">
         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-          Collections
+          收藏夹
         </p>
         <button
           type="button"
@@ -211,99 +209,39 @@ export function CollectionSidebar({ filter, onChange }: CollectionSidebarProps) 
         </button>
       </div>
       {createOpen && (
-        <form
-          className="mt-1 flex gap-1 px-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void addCollection();
-          }}
-        >
-          <input
-            autoFocus
-            value={newCollectionName}
-            onChange={(event) => setNewCollectionName(event.target.value)}
-            placeholder="Collection name"
-            className="min-w-0 flex-1 rounded border border-input bg-background px-1.5 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
-            maxLength={120}
-          />
-          <button
-            type="submit"
-            className="rounded bg-primary px-1.5 text-xs text-primary-foreground disabled:opacity-50"
-            disabled={creating || !newCollectionName.trim()}
-            aria-label="Save collection"
-          >
-            Add
-          </button>
-        </form>
+        <NameForm
+          mode="collection"
+          value={newCollectionName}
+          onChange={setNewCollectionName}
+          onSubmit={() => void addCollection()}
+          creating={creating}
+        />
       )}
       {error && <p className="px-2 pt-1 text-xs text-destructive">{error}</p>}
-          {collections.map((collection) => {
-        const active = filter.collectionId === collection.id;
-        if (editingId === collection.id) {
-          return (
-            <form
-              key={collection.id}
-              className="flex gap-1 px-1"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveCollectionName(collection.id);
-              }}
-            >
-              <input
-                autoFocus
-                value={editingName}
-                onChange={(event) => setEditingName(event.target.value)}
-                className="min-w-0 flex-1 rounded border border-input bg-background px-1.5 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
-                maxLength={120}
-              />
-              <button type="submit" className="rounded bg-primary px-1.5 text-xs text-primary-foreground">
-                Save
-              </button>
-            </form>
-          );
-        }
-        return (
-          <div key={collection.id} className="group flex items-center gap-1">
-            <button
-              type="button"
-            className={cn(
-                "min-w-0 flex-1 truncate rounded-[7px] px-2.5 py-2 text-left text-sm font-medium transition-colors",
-                active
-                  ? "bg-secondary text-secondary-foreground"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-              )}
-              onClick={() => onChange({ ...filter, status: "all", collectionId: collection.id, tagId: undefined })}
-              title={collection.name}
-            >
-              {collection.name}
-            </button>
-            <button
-              type="button"
-              className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-accent-foreground group-hover:opacity-100 group-focus-within:opacity-100"
-              onClick={() => {
-                setEditingId(collection.id);
-                setEditingName(collection.name);
-              }}
-              title={`Rename ${collection.name}`}
-              aria-label={`Rename ${collection.name}`}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-              onClick={() => void removeCollection(collection.id, collection.name)}
-              title={`Delete ${collection.name}`}
-              aria-label={`Delete ${collection.name}`}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        );
-      })}
+      {collections.map((collection) => editingId === collection.id ? (
+        <NameForm
+          key={collection.id}
+          mode="rename"
+          value={editingName}
+          onChange={setEditingName}
+          onSubmit={() => void saveCollectionName(collection.id)}
+        />
+      ) : (
+        <NamedFilterRow
+          key={collection.id}
+          name={collection.name}
+          active={filter.collectionId === collection.id}
+          onSelect={() => onChange({ ...filter, status: "all", collectionId: collection.id, tagId: undefined })}
+          onRename={() => {
+            setEditingId(collection.id);
+            setEditingName(collection.name);
+          }}
+          onDelete={() => void removeCollection(collection.id, collection.name)}
+        />
+      ))}
       <>
           <div className="mb-1 mt-5 flex items-center justify-between px-2">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">Tags</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">标签</p>
             <button
               type="button"
               className="icon-button h-6 w-6"
@@ -315,101 +253,125 @@ export function CollectionSidebar({ filter, onChange }: CollectionSidebarProps) 
             </button>
           </div>
           {tagCreateOpen && (
-            <form
-              className="mb-1 flex gap-1 px-1"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void addTag();
-              }}
-            >
-              <input
-                autoFocus
-                value={newTagName}
-                onChange={(event) => setNewTagName(event.target.value)}
-                placeholder="Tag name"
-                className="min-w-0 flex-1 rounded border border-input bg-background px-1.5 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
-                maxLength={120}
-              />
-              <button type="submit" className="rounded bg-primary px-1.5 text-xs text-primary-foreground" disabled={creating || !newTagName.trim()}>
-                Add
-              </button>
-            </form>
+            <NameForm
+              mode="tag"
+              value={newTagName}
+              onChange={setNewTagName}
+              onSubmit={() => void addTag()}
+              creating={creating}
+            />
           )}
-          {tags.map((tag) => {
-            const active = filter.tagId === tag.id;
-            if (editingTagId === tag.id) {
-              return (
-                <form
-                  key={tag.id}
-                  className="flex gap-1 px-1"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void saveTagName(tag.id);
-                  }}
-                >
-                  <input
-                    autoFocus
-                    value={editingTagName}
-                    onChange={(event) => setEditingTagName(event.target.value)}
-                    className="min-w-0 flex-1 rounded border border-input bg-background px-1.5 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
-                    maxLength={120}
-                    aria-label={`Rename ${tag.name}`}
-                  />
-                  <button type="submit" className="rounded bg-primary px-1.5 text-xs text-primary-foreground">
-                    Save
-                  </button>
-                </form>
-              );
-            }
-            return (
-              <div key={tag.id} className="group flex items-center gap-1">
-                <button
-                  type="button"
-                  className={cn(
-                    "min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm transition-colors",
-                    active
-                      ? "bg-secondary text-secondary-foreground"
-                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-                  )}
-                  onClick={() => onChange({ ...filter, status: "all", collectionId: undefined, tagId: active ? undefined : tag.id })}
-                  title={tag.name}
-                >
-                  #{tag.name}
-                </button>
-                <button
-                  type="button"
-                  className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-accent-foreground group-hover:opacity-100 group-focus-within:opacity-100"
-                  onClick={() => {
-                    setEditingTagId(tag.id);
-                    setEditingTagName(tag.name);
-                  }}
-                  title={`Rename ${tag.name}`}
-                  aria-label={`Rename ${tag.name}`}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100"
-                  onClick={() => void removeTag(tag.id, tag.name)}
-                  title={`Delete ${tag.name}`}
-                  aria-label={`Delete ${tag.name}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            );
-          })}
+          {tags.map((tag) => editingTagId === tag.id ? (
+            <NameForm
+              key={tag.id}
+              mode="rename"
+              value={editingTagName}
+              onChange={setEditingTagName}
+              onSubmit={() => void saveTagName(tag.id)}
+              label={"Rename " + tag.name}
+            />
+          ) : (
+            <NamedFilterRow
+              key={tag.id}
+              name={tag.name}
+              tag
+              active={filter.tagId === tag.id}
+              onSelect={() => onChange({ ...filter, status: "all", collectionId: undefined, tagId: filter.tagId === tag.id ? undefined : tag.id })}
+              onRename={() => {
+                setEditingTagId(tag.id);
+                setEditingTagName(tag.name);
+              }}
+              onDelete={() => void removeTag(tag.id, tag.name)}
+            />
+          ))}
       </>
     </aside>
   );
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
+interface NameFormProps {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  mode: "collection" | "tag" | "rename";
+  creating?: boolean;
+  label?: string;
+}
+
+function NameForm({ value, onChange, onSubmit, mode, creating, label }: NameFormProps) {
+  const renaming = mode === "rename";
+  return (
+    <form
+      className={cn(mode === "collection" && "mt-1", mode === "tag" && "mb-1", "flex gap-1 px-1")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      <input
+        autoFocus
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={mode === "collection" ? "Collection name" : mode === "tag" ? "Tag name" : undefined}
+        className="min-w-0 flex-1 rounded border border-input bg-background px-1.5 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
+        maxLength={120}
+        aria-label={label}
+      />
+      <button
+        type="submit"
+        className={cn("rounded bg-primary px-1.5 text-xs text-primary-foreground", mode === "collection" && "disabled:opacity-50")}
+        disabled={renaming ? undefined : creating || !value.trim()}
+        aria-label={mode === "collection" ? "Save collection" : undefined}
+      >
+        {renaming ? "Save" : "Add"}
+      </button>
+    </form>
+  );
+}
+
+interface NamedFilterRowProps {
+  name: string;
+  tag?: boolean;
+  active: boolean;
+  onSelect: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}
+
+function NamedFilterRow({ name, tag, active, onSelect, onRename, onDelete }: NamedFilterRowProps) {
+  const toolsClass = "rounded p-1 text-muted-foreground opacity-0 hover:bg-accent group-hover:opacity-100 group-focus-within:opacity-100";
+  return (
+    <div className="group flex items-center gap-1">
+      <button
+        type="button"
+        className={cn(
+          "min-w-0 flex-1 truncate text-left text-sm transition-colors",
+          tag ? "rounded-md px-2 py-1.5" : "rounded-[7px] px-2.5 py-2 font-medium",
+          active ? "bg-secondary text-secondary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        )}
+        onClick={onSelect}
+        title={name}
+      >
+        {tag ? "#" + name : name}
+      </button>
+      <button
+        type="button"
+        className={cn(toolsClass, "hover:text-accent-foreground")}
+        onClick={onRename}
+        title={"Rename " + name}
+        aria-label={"Rename " + name}
+      >
+        <Pencil className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        className={cn(toolsClass, "hover:text-destructive")}
+        onClick={onDelete}
+        title={"Delete " + name}
+        aria-label={"Delete " + name}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
 }

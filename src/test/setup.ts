@@ -51,3 +51,9 @@ Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     }
   },
 });
+
+if (!window.matchMedia) Object.defineProperty(window, "matchMedia", {value:(query:string)=>({
+  matches:false,media:query,onchange:null,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return true;}
+})});
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver=class { observe(){} unobserve(){} disconnect(){} };
+Object.defineProperty(HTMLCanvasElement.prototype,"getContext",{value:()=>null,configurable:true});

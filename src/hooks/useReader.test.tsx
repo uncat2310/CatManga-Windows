@@ -126,7 +126,7 @@ describe("useReader", () => {
     vi.useFakeTimers();
     try {
       mocks.getComic.mockResolvedValue(response(1));
-      const { store, Wrapper } = wrapper();
+      const { store, Wrapper } = wrapper({ readerMode: "single" });
       const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
       await act(async () => result.current.openComic(1));
       mocks.updateReadingProgress.mockReset();
@@ -138,22 +138,17 @@ describe("useReader", () => {
         .mockImplementationOnce(() => newWrite.promise);
 
       act(() => result.current.goToPage(1));
-      act(() => vi.advanceTimersByTime(250));
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
       expect(mocks.updateReadingProgress).toHaveBeenCalledWith(1, 1);
 
       act(() => result.current.goToPage(2));
-      act(() => vi.advanceTimersByTime(250));
-      expect(mocks.updateReadingProgress).toHaveBeenLastCalledWith(1, 2);
-
-      newWrite.resolve();
-      await act(async () => Promise.resolve());
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(mocks.updateReadingProgress).toHaveBeenCalledTimes(1);
       oldWrite.reject(new Error("old failure"));
-      await act(async () => Promise.resolve());
-
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await act(async () => { await Promise.resolve(); });
+      expect(mocks.updateReadingProgress).toHaveBeenLastCalledWith(1, 2);
+      newWrite.resolve();
+      await act(async () => { await Promise.resolve(); });
       expect(store.get(readerErrorAtom)).toBeNull();
     } finally {
       vi.useRealTimers();

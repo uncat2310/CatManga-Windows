@@ -7,6 +7,11 @@ use crate::db::{get_page_source, DbState};
 use crate::error::AppError;
 use crate::parser::{extract_page, ComicFormat};
 
+enum Render {
+    Page(i64),
+    Thumb(u32),
+}
+
 #[tauri::command]
 pub async fn get_page_image(
     db: State<'_, DbState>,
@@ -20,53 +25,7 @@ pub async fn get_page_image(
             page_index
         )));
     }
-
-    let cache_key = format!("page:{}:{}", comic_id, page_index);
-    if cache.get(&cache_key).map_err(AppError::Internal)?.is_some() {
-        return Ok(format!("manga://page/{}/{}", comic_id, page_index));
-    }
-
-    let source = get_page_source(&db, comic_id, page_index)?;
-    let key_lock = cache.key_lock(&cache_key).map_err(AppError::Internal)?;
-    let key_guard = key_lock.lock().await;
-    if cache.get(&cache_key).map_err(AppError::Internal)?.is_some() {
-        return Ok(format!("manga://page/{}/{}", comic_id, page_index));
-    }
-
-    let result: Result<String, AppError> = async {
-        let _decode_permit = cache
-            .decode_permits()
-            .acquire_owned()
-            .await
-            .map_err(|e| AppError::Internal(format!("Image decoder unavailable: {e}")))?;
-        let bytes = tauri::async_runtime::spawn_blocking(move || {
-            let accessed = crate::bookmark::start_accessing_bookmark(
-                source.bookmark_data.as_deref(),
-                Path::new(&source.file_path),
-            )?;
-            let format = ComicFormat::from_path(accessed.path())
-                .ok_or_else(|| AppError::UnsupportedFormat(source.file_path.clone()))?;
-            extract_page(format, accessed.path(), &source.page_path)
-        })
-        .await
-        .map_err(|e| AppError::Internal(format!("Page extraction task failed: {e}")))??;
-
-        crate::commands::library::validate_image(&bytes)?;
-        let mime_type = infer_mime(&bytes);
-        cache
-            .insert(
-                cache_key.clone(),
-                CachedImage {
-                    bytes: bytes.into(),
-                    mime_type,
-                },
-            )
-            .map_err(AppError::Internal)?;
-        Ok(format!("manga://page/{}/{}", comic_id, page_index))
-    }
-    .await;
-    drop(key_guard);
-    result
+    load_image(&db, &cache, comic_id, Render::Page(page_index)).await
 }
 
 #[tauri::command]
@@ -76,52 +35,80 @@ pub async fn get_thumbnail(
     comic_id: i64,
     thumbnail_size: u32,
 ) -> Result<String, AppError> {
-    let thumbnail_size = thumbnail_size.clamp(96, 1024);
-    let cache_key = format!("thumb:{}:{}", comic_id, thumbnail_size);
-    if cache.get(&cache_key).map_err(AppError::Internal)?.is_some() {
-        return Ok(format!("manga://thumb/{}/{}", comic_id, thumbnail_size));
-    }
+    load_image(
+        &db,
+        &cache,
+        comic_id,
+        Render::Thumb(thumbnail_size.clamp(96, 1024)),
+    )
+    .await
+}
 
-    let source = get_page_source(&db, comic_id, 0)?;
-    let key_lock = cache.key_lock(&cache_key).map_err(AppError::Internal)?;
-    let key_guard = key_lock.lock().await;
-    if cache.get(&cache_key).map_err(AppError::Internal)?.is_some() {
-        return Ok(format!("manga://thumb/{}/{}", comic_id, thumbnail_size));
-    }
-
-    let result: Result<String, AppError> = async {
-        let _decode_permit = cache
-            .decode_permits()
-            .acquire_owned()
-            .await
-            .map_err(|e| AppError::Internal(format!("Image decoder unavailable: {e}")))?;
-        let thumb = tauri::async_runtime::spawn_blocking(move || {
-            let accessed = crate::bookmark::start_accessing_bookmark(
-                source.bookmark_data.as_deref(),
-                Path::new(&source.file_path),
-            )?;
-            let format = ComicFormat::from_path(accessed.path())
-                .ok_or_else(|| AppError::UnsupportedFormat(source.file_path.clone()))?;
-            let bytes = extract_page(format, accessed.path(), &source.page_path)?;
-            crate::commands::library::generate_thumbnail(&bytes, thumbnail_size)
-        })
-        .await
-        .map_err(|e| AppError::Internal(format!("Thumbnail task failed: {e}")))??;
-
+async fn load_image(
+    db: &DbState,
+    cache: &CacheState,
+    id: i64,
+    render: Render,
+) -> Result<String, AppError> {
+    let (kind, index, arg) = match render {
+        Render::Page(i) => ("page", i, i),
+        Render::Thumb(size) => ("thumb", 0, i64::from(size)),
+    };
+    let key = format!("{kind}:{id}:{arg}");
+    let url = format!("manga://{kind}/{id}/{arg}");
+    let cached = || {
         cache
-            .insert(
-                cache_key.clone(),
-                CachedImage {
-                    bytes: thumb.into(),
-                    mime_type: "image/jpeg".to_string(),
-                },
-            )
-            .map_err(AppError::Internal)?;
-        Ok(format!("manga://thumb/{}/{}", comic_id, thumbnail_size))
+            .get(&key)
+            .map(|c| c.is_some())
+            .map_err(AppError::Internal)
+    };
+    if cached()? {
+        return Ok(url);
     }
-    .await;
-    drop(key_guard);
-    result
+    let lock = cache.key_lock(&key).map_err(AppError::Internal)?;
+    let _guard = lock.lock().await;
+    if cached()? {
+        return Ok(url);
+    }
+    let source = get_page_source(db, id, index)?;
+    let _permit = cache
+        .decode_permits()
+        .acquire_owned()
+        .await
+        .map_err(|e| AppError::Internal(format!("Image decoder unavailable: {e}")))?;
+    let image = tauri::async_runtime::spawn_blocking(move || {
+        let accessed = crate::bookmark::start_accessing_bookmark(
+            source.bookmark_data.as_deref(),
+            Path::new(&source.file_path),
+        )?;
+        let format = ComicFormat::from_path(accessed.path())
+            .ok_or_else(|| AppError::UnsupportedFormat(source.file_path.clone()))?;
+        let (bytes, mime_type) = match render {
+            Render::Page(_) => {
+                let bytes = extract_page(format, accessed.path(), &source.page_path)?;
+                crate::commands::library::validate_image(&bytes)?;
+                let mime_type = infer_mime(&bytes);
+                (bytes, mime_type)
+            }
+            Render::Thumb(size) => (
+                crate::commands::library::thumbnail_from_file(
+                    format,
+                    accessed.path(),
+                    &source.page_path,
+                    size,
+                )?,
+                "image/jpeg".to_string(),
+            ),
+        };
+        Ok::<_, AppError>(CachedImage {
+            bytes: bytes.into(),
+            mime_type,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Image processing task failed: {e}")))??;
+    cache.insert(key, image).map_err(AppError::Internal)?;
+    Ok(url)
 }
 
 fn infer_mime(bytes: &[u8]) -> String {

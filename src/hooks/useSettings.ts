@@ -1,3 +1,4 @@
+import { formatError } from "../lib/utils";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
 import { getSettings, saveSettings } from "../services/settings";
@@ -103,11 +104,3 @@ export function useSettings() {
   return { settings, updateSettings, error };
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
-}

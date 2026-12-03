@@ -1,9 +1,15 @@
+import { formatError } from "../lib/utils";
+import { createOrderedWriter } from "../lib/orderedWriter";
+import { doubleSpreadStart, nextReaderPage, previousReaderPage, visitedThrough } from "../lib/readerMath";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { getComic, updateReadingProgress } from "../services/library";
 import { getPageImage } from "../services/reader";
 import { readerErrorAtom, readerLoadingAtom, readerSessionAtom, readerUiVisibleAtom } from "../state/readerAtom";
 import { settingsAtom } from "../state/settingsAtom";
+
+const orderedProgress = createOrderedWriter(updateReadingProgress);
+export { doubleSpreadStart } from "../lib/readerMath";
 
 export function useReader() {
   const [session, setSession] = useAtom(readerSessionAtom);
@@ -46,6 +52,8 @@ export function useReader() {
     setError(null);
     try {
       const currentSettings = settingsRef.current;
+      await orderedProgress.drain(comicId);
+      if (openRequestIdRef.current !== requestId) return;
       const response = await getComic(comicId);
       if (openRequestIdRef.current !== requestId) return;
 
@@ -69,7 +77,7 @@ export function useReader() {
       const progressWriteId = ++progressWriteIdRef.current;
       let progressError: string | null = null;
       try {
-        await updateReadingProgress(response.comic.id, currentPage);
+        await orderedProgress.set(response.comic.id, visitedThrough(currentPage, response.pages.length, currentSettings.readerMode === "double"));
       } catch (err) {
         progressError = formatError(err);
       }
@@ -100,7 +108,7 @@ export function useReader() {
     const pending = pendingProgressRef.current;
     pendingProgressRef.current = null;
     if (pending) {
-      void updateReadingProgress(pending.comicId, pending.page).catch(() => {
+      void orderedProgress.set(pending.comicId, pending.page).catch(() => {
         // The reader is already closing, so there is no mounted UI to report this error to.
       });
     }
@@ -125,14 +133,14 @@ export function useReader() {
         settingsRef.current.preloadPages
       );
 
-      pendingProgressRef.current = { comicId: session.comic.id, page: clamped };
+      pendingProgressRef.current = { comicId: session.comic.id, page: visitedThrough(clamped, session.pages.length, session.readingMode === "double") };
       const progressWriteId = ++progressWriteIdRef.current;
       if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
       progressTimerRef.current = setTimeout(() => {
         const pending = pendingProgressRef.current;
         pendingProgressRef.current = null;
         if (!pending) return;
-        void updateReadingProgress(pending.comicId, pending.page)
+        void orderedProgress.set(pending.comicId, pending.page)
           .then(() => {
             if (progressWriteIdRef.current === progressWriteId) setError(null);
           })
@@ -144,24 +152,11 @@ export function useReader() {
   }, [session, setError, updateSession]);
 
   const nextPage = useCallback(() => {
-    if (!session) return;
-    if (session.readingMode === "double") {
-      const spreadStart = doubleSpreadStart(session.currentPage);
-      const target = spreadStart === 0 ? 1 : spreadStart + 2;
-      if (target < session.pages.length) void goToPage(target);
-      return;
-    }
-    void goToPage(session.currentPage + 1);
+    if (session) void goToPage(nextReaderPage(session.currentPage, session.pages.length, session.readingMode === "double"));
   }, [session, goToPage]);
 
   const prevPage = useCallback(() => {
-    if (!session) return;
-    if (session.readingMode === "double") {
-      const spreadStart = doubleSpreadStart(session.currentPage);
-      void goToPage(spreadStart <= 1 ? 0 : spreadStart - 2);
-      return;
-    }
-    void goToPage(session.currentPage - 1);
+    if (session) void goToPage(previousReaderPage(session.currentPage, session.readingMode === "double"));
   }, [session, goToPage]);
 
   const zoomIn = useCallback(() => {
@@ -197,6 +192,7 @@ export function useReader() {
   const resetHideTimer = useCallback(() => {
     setUiVisible(true);
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    if (settings.uiHideDelay <= 0) return;
     hideTimerRef.current = setTimeout(() => {
       setUiVisible(false);
     }, settings.uiHideDelay);
@@ -234,11 +230,6 @@ export function useReader() {
   };
 }
 
-export function doubleSpreadStart(page: number) {
-  if (page <= 0) return 0;
-  return page % 2 === 0 ? page - 1 : page;
-}
-
 async function preloadPages(
   comicId: number,
   pages: { path: string }[],
@@ -264,11 +255,3 @@ async function preloadPages(
   );
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
-}

@@ -2,12 +2,16 @@ use tauri::Manager;
 
 mod bookmark;
 mod cache;
+mod caption;
 mod commands;
 mod db;
 mod error;
 mod parser;
 mod protocol;
+mod sources;
 mod types;
+#[cfg(target_os = "windows")]
+mod window_icon;
 
 use cache::CacheState;
 use commands::{library, reader, settings};
@@ -17,13 +21,17 @@ use db::init_db;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(sources::DavState::default())
         .register_asynchronous_uri_scheme_protocol("manga", |app, request, responder| {
             let cache = app.app_handle().state::<CacheState>().inner().clone();
             let response = protocol::handle_manga_request(request, cache);
             responder.respond(response);
         })
         .setup(|app| {
-            let app_dir = app.path().app_data_dir()?;
+            let app_dir = match std::env::var_os("CATMANGA_QA_DATA") {
+                Some(p) => std::path::PathBuf::from(p),
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(&app_dir)?;
 
             // Point pdfium-render to the bundled library.
@@ -39,6 +47,11 @@ pub fn run() {
                 }
             }
 
+            #[cfg(target_os = "windows")]
+            if let Some(hwnd) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+                window_icon::sync(hwnd.0);
+            }
+
             let db = init_db(app_dir)?;
             app.manage(db.clone());
             app.manage(CacheState::default());
@@ -46,8 +59,21 @@ pub fn run() {
 
             Ok(())
         })
+        .on_window_event(|_window, _event| {
+            #[cfg(target_os = "windows")]
+            if _window.label() == "main"
+                && matches!(_event, tauri::WindowEvent::ScaleFactorChanged { .. })
+            {
+                if let Ok(hwnd) = _window.hwnd() {
+                    window_icon::sync(hwnd.0);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             library::add_comic,
+            sources::scan_source,
+            sources::scan_dav_source,
+            sources::import_dav_book,
             library::list_comics,
             library::refresh_library,
             library::cancel_library_refresh,
@@ -74,6 +100,7 @@ pub fn run() {
             settings::get_settings,
             settings::save_settings,
             settings::backup_library,
+            caption::sync_window_caption,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

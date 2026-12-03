@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getPageImage } from "../../services/reader";
-import { cn } from "../../lib/utils";
+import { cn, formatError } from "../../lib/utils";
 import { RotateCw } from "lucide-react";
 
 interface PageRendererProps {
@@ -99,7 +99,7 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
       : "max-h-full max-w-full";
 
   return (
-    <img
+    <img data-glisse-backdrop="" crossOrigin="anonymous"
       src={src}
       alt={`Page ${pageIndex + 1}`}
       className={cn("select-none object-contain", sizeClass)}
@@ -114,11 +114,3 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
   );
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Unexpected error";
-}

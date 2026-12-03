@@ -8,6 +8,7 @@ import {
   type UIEvent,
 } from "react";
 import { PageRenderer } from "./PageRenderer";
+import { estimate, findOffsetIndex, pageOffsets, visibleSpan } from "../../lib/readerMath";
 
 export interface WebtoonViewportHandle {
   scrollToPage: (page: number, behavior?: ScrollBehavior) => void;
@@ -22,8 +23,6 @@ interface WebtoonViewportProps {
   onInteraction: () => void;
 }
 
-const ESTIMATED_PAGE_HEIGHT = 720;
-const OVERSCAN_PX = ESTIMATED_PAGE_HEIGHT * 2;
 
 export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewportProps>(
   function WebtoonViewport(
@@ -34,24 +33,8 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
     const [viewport, setViewport] = useState({ height: 0, scrollTop: 0 });
     const [measuredHeights, setMeasuredHeights] = useState<Map<number, number>>(() => new Map());
 
-    const layout = useMemo(() => {
-      const offsets = new Array<number>(pageCount + 1);
-      offsets[0] = 0;
-      for (let index = 0; index < pageCount; index += 1) {
-        offsets[index + 1] = offsets[index] + (measuredHeights.get(index) ?? ESTIMATED_PAGE_HEIGHT);
-      }
-
-      const first = findOffsetIndex(
-        offsets,
-        Math.max(0, viewport.scrollTop - OVERSCAN_PX)
-      );
-      const last = Math.min(
-        pageCount,
-        findOffsetIndex(offsets, viewport.scrollTop + viewport.height + OVERSCAN_PX) + 1
-      );
-
-      return { offsets, first, last, totalHeight: offsets[pageCount] };
-    }, [measuredHeights, pageCount, viewport.height, viewport.scrollTop]);
+    const offsets = useMemo(() => pageOffsets(pageCount, measuredHeights), [measuredHeights, pageCount]);
+    const {first,last,totalHeight} = visibleSpan(offsets,viewport.scrollTop,viewport.height);
 
     useImperativeHandle(
       forwardedRef,
@@ -60,10 +43,10 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
           const container = containerRef.current;
           if (!container || pageCount === 0) return;
           const clamped = Math.max(0, Math.min(page, pageCount - 1));
-          container.scrollTo({ top: layout.offsets[clamped], behavior });
+          container.scrollTo({ top: offsets[clamped], behavior });
         },
       }),
-      [layout.offsets, pageCount]
+      [offsets, pageCount]
     );
 
     useEffect(() => {
@@ -114,7 +97,7 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
         .querySelectorAll<HTMLElement>("[data-page-index]")
         .forEach((element) => resizeObserver.observe(element));
       return () => resizeObserver.disconnect();
-    }, [layout.first, layout.last]);
+    }, [first, last]);
 
     const handleScroll = (event: UIEvent<HTMLDivElement>) => {
       const container = event.currentTarget;
@@ -122,7 +105,7 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
       onInteraction();
       if (pageCount > 1) {
         const anchor = container.scrollTop + container.clientHeight * 0.35;
-        onPageChange(findOffsetIndex(layout.offsets, anchor));
+        onPageChange(findOffsetIndex(offsets, anchor));
       }
     };
 
@@ -132,16 +115,16 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
         onScroll={handleScroll}
       >
-        <div style={{ height: layout.offsets[layout.first], flexShrink: 0 }} aria-hidden="true" />
-        {Array.from({ length: Math.max(0, layout.last - layout.first) }, (_, offset) => {
-          const pageIndex = layout.first + offset;
+        <div style={{ height: offsets[first], flexShrink: 0 }} aria-hidden="true" />
+        {Array.from({ length: Math.max(0, last - first) }, (_, offset) => {
+          const pageIndex = first + offset;
           const measuredHeight = measuredHeights.get(pageIndex);
           return (
             <div
               key={pageIndex}
               className="flex w-full shrink-0 justify-center py-1"
               data-page-index={pageIndex}
-              style={{ minHeight: measuredHeight ?? ESTIMATED_PAGE_HEIGHT }}
+              style={{ minHeight: measuredHeight ?? estimate }}
             >
               <PageRenderer
                 comicId={comicId}
@@ -153,7 +136,7 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
           );
         })}
         <div
-          style={{ height: Math.max(0, layout.totalHeight - layout.offsets[layout.last]), flexShrink: 0 }}
+          style={{ height: Math.max(0, totalHeight - offsets[last]), flexShrink: 0 }}
           aria-hidden="true"
         />
       </div>
@@ -161,20 +144,3 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
   }
 );
 
-function findOffsetIndex(offsets: number[], target: number) {
-  let low = 0;
-  let high = offsets.length - 1;
-  let result = 0;
-
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    if (offsets[middle] <= target) {
-      result = middle;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
-  }
-
-  return Math.min(result, Math.max(0, offsets.length - 2));
-}

@@ -9,7 +9,7 @@ export function useKeyboardShortcuts(shortcuts: ShortcutMap, enabled = true) {
     if (!enabled) return;
 
     const handler = (e: KeyboardEvent) => {
-      if (shouldIgnoreShortcut(e.target)) return;
+      if (e.defaultPrevented || (e.key !== "Escape" && shouldIgnoreShortcut(e.target, e.key))) return;
 
       const key = e.key;
       const modifiers: string[] = [];
@@ -19,7 +19,7 @@ export function useKeyboardShortcuts(shortcuts: ShortcutMap, enabled = true) {
       if (e.shiftKey) modifiers.push("shift");
 
       const combo = [...modifiers, key].join("+");
-      const action = shortcuts[combo] || shortcuts[key];
+      const action = shortcuts[combo] || (!e.ctrlKey && !e.altKey && !e.metaKey ? shortcuts[key] : undefined);
       if (action) {
         e.preventDefault();
         action();
@@ -31,9 +31,8 @@ export function useKeyboardShortcuts(shortcuts: ShortcutMap, enabled = true) {
   }, [shortcuts, enabled]);
 }
 
-function shouldIgnoreShortcut(target: EventTarget | null) {
+function shouldIgnoreShortcut(target: EventTarget | null, key: string) {
   if (!(target instanceof HTMLElement)) return false;
-  return Boolean(
-    target.closest("input, textarea, select, button, [contenteditable='true'], [role='textbox']")
-  );
+  if (target.closest("input, textarea, select, [role='slider'], [role='combobox'], [contenteditable='true'], [role='textbox']")) return true;
+  return (key === " " || key === "Enter") && Boolean(target.closest("button"));
 }

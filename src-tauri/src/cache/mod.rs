@@ -1,4 +1,5 @@
-use std::collections::{HashMap, VecDeque};
+use hashlink::LinkedHashMap;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, Semaphore};
@@ -13,8 +14,7 @@ pub struct CachedImage {
 
 #[derive(Debug)]
 pub struct ImageCache {
-    data: HashMap<String, CachedImage>,
-    order: VecDeque<String>,
+    data: LinkedHashMap<String, CachedImage>,
     max_bytes: usize,
     current_bytes: usize,
 }
@@ -118,21 +118,14 @@ impl Default for ImageCache {
 impl ImageCache {
     pub fn new(max_bytes: usize) -> Self {
         Self {
-            data: HashMap::new(),
-            order: VecDeque::new(),
+            data: LinkedHashMap::new(),
             max_bytes,
             current_bytes: 0,
         }
     }
 
     pub fn get(&mut self, key: &str) -> Option<CachedImage> {
-        let image = self.data.get(key).cloned()?;
-        if let Some(pos) = self.order.iter().position(|k| k == key) {
-            if let Some(key) = self.order.remove(pos) {
-                self.order.push_back(key);
-            }
-        }
-        Some(image)
+        self.data.to_back(key).map(|image| image.clone())
     }
 
     pub fn insert(&mut self, key: String, image: CachedImage) {
@@ -141,42 +134,30 @@ impl ImageCache {
             return;
         }
 
-        if self.data.contains_key(&key) {
-            if let Some(old) = self.data.remove(&key) {
-                self.current_bytes -= old.bytes.len();
-            }
-            if let Some(pos) = self.order.iter().position(|k| k == &key) {
-                self.order.remove(pos);
-            }
+        if let Some(old) = self.data.remove(&key) {
+            self.current_bytes -= old.bytes.len();
         }
-
-        while self.current_bytes + size > self.max_bytes && !self.order.is_empty() {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
-            if let Some(old) = self.data.remove(&oldest) {
-                self.current_bytes -= old.bytes.len();
-            }
+        while self.current_bytes > self.max_bytes - size {
+            let (_, oldest) = self
+                .data
+                .pop_front()
+                .expect("positive byte count has an entry");
+            self.current_bytes -= oldest.bytes.len();
         }
-
         self.current_bytes += size;
-        self.order.push_back(key.clone());
         self.data.insert(key, image);
     }
 
     pub fn clear_prefix(&mut self, prefix: &str) {
-        let keys: Vec<_> = self
-            .data
-            .keys()
-            .filter(|key| key.starts_with(prefix))
-            .cloned()
-            .collect();
-        for key in keys {
-            if let Some(image) = self.data.remove(&key) {
-                self.current_bytes -= image.bytes.len();
+        let mut removed = 0;
+        self.data.retain(|key, image| {
+            let keep = !key.starts_with(prefix);
+            if !keep {
+                removed += image.bytes.len();
             }
-        }
-        self.order.retain(|key| !key.starts_with(prefix));
+            keep
+        });
+        self.current_bytes -= removed;
     }
 }
 
@@ -188,6 +169,110 @@ mod tests {
         CachedImage {
             bytes: vec![1; size].into(),
             mime_type: "image/jpeg".to_string(),
+        }
+    }
+
+    #[test]
+    fn generated_cache_sequences_match_reference() {
+        let keys: Vec<_> = (0..40).map(|i| format!("page:{}:{i}", i % 5)).collect();
+        let mut state = 777_u32;
+        for capacity in [0, 1, 28, 96, 512] {
+            let mut cache = ImageCache::new(capacity);
+            let mut reference = Vec::<(String, usize)>::new();
+            for _ in 0..2000 {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                let key = &keys[state as usize % keys.len()];
+                let pos = reference.iter().position(|(k, _)| k == key);
+                match (state >> 16) % 8 {
+                    0 => {
+                        let prefix = format!("page:{}:", (state >> 9) % 5);
+                        reference.retain(|(k, _)| !k.starts_with(&prefix));
+                        cache.clear_prefix(&prefix);
+                    }
+                    1..=3 => {
+                        let size = pos.map(|i| {
+                            let entry = reference.remove(i);
+                            let size = entry.1;
+                            reference.push(entry);
+                            size
+                        });
+                        assert_eq!(cache.get(key).map(|x| x.bytes.len()), size);
+                    }
+                    _ => {
+                        let size = (state >> 23) as usize % 100;
+                        if size <= capacity {
+                            if let Some(pos) = pos {
+                                reference.remove(pos);
+                            }
+                            while reference.iter().map(|(_, n)| n).sum::<usize>() + size > capacity
+                            {
+                                reference.remove(0);
+                            }
+                            reference.push((key.clone(), size));
+                        }
+                        cache.insert(key.clone(), image(size));
+                    }
+                }
+                assert_eq!(
+                    cache
+                        .data
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.bytes.len()))
+                        .collect::<Vec<_>>(),
+                    reference
+                );
+                assert_eq!(
+                    cache.current_bytes,
+                    reference.iter().map(|(_, n)| n).sum::<usize>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release-mode microbenchmark, not a wall-clock assertion"]
+    fn compare_cache_hits() {
+        use std::{collections::VecDeque, hint::black_box, time::Instant};
+        for count in [128, 1024, 8192, 16_384] {
+            let pages: Vec<_> = (0..count).map(|i| format!("page:1:{i}")).collect();
+            let reads: Vec<_> = (0..35_000).map(|i| (i * 8191 + i / 11) % count).collect();
+            let (mut previous, mut current) = (vec![], vec![]);
+            for _ in 0..5 {
+                let mut old = HashMap::new();
+                let mut order = VecDeque::new();
+                let mut new = ImageCache::new(count * 128);
+                let value = image(128);
+                for page in &pages {
+                    old.insert(page.clone(), value.clone());
+                    order.push_back(page.clone());
+                    new.insert(page.clone(), value.clone());
+                }
+                let start = Instant::now();
+                for &read in &reads {
+                    let key = black_box(&pages[read]);
+                    let hit = old.get(key).cloned();
+                    let pos = order.iter().position(|candidate| candidate == key).unwrap();
+                    let key = order.remove(pos).unwrap();
+                    order.push_back(key);
+                    black_box(hit);
+                }
+                previous.push(start.elapsed().as_secs_f64() * 1000.0);
+                let start = Instant::now();
+                for &read in &reads {
+                    black_box(new.get(black_box(pages[read].as_str())));
+                }
+                current.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            previous.sort_by(f64::total_cmp);
+            current.sort_by(f64::total_cmp);
+            println!(
+                "CACHE {count} entries: {:.3} -> {:.3} ms ({:.2}x)",
+                previous[2],
+                current[2],
+                previous[2] / current[2]
+            );
         }
     }
 

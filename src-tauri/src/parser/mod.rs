@@ -8,6 +8,7 @@ pub mod comicinfo;
 pub mod epub;
 pub mod folder;
 pub mod pdf;
+mod sevenz;
 
 pub const MAX_ARCHIVE_ENTRIES: usize = 10_000;
 pub const MAX_PAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -20,6 +21,7 @@ pub enum ComicFormat {
     Epub,
     Pdf,
     Folder,
+    SevenZip,
 }
 
 impl std::fmt::Display for ComicFormat {
@@ -30,6 +32,7 @@ impl std::fmt::Display for ComicFormat {
             ComicFormat::Epub => write!(f, "epub"),
             ComicFormat::Pdf => write!(f, "pdf"),
             ComicFormat::Folder => write!(f, "folder"),
+            ComicFormat::SevenZip => write!(f, "7z"),
         }
     }
 }
@@ -48,9 +51,49 @@ impl ComicFormat {
             "cbr" | "rar" => Some(ComicFormat::Cbr),
             "epub" => Some(ComicFormat::Epub),
             "pdf" => Some(ComicFormat::Pdf),
+            "7z" | "cb7" => Some(ComicFormat::SevenZip),
             _ => None,
         }
     }
+}
+
+pub fn parsed_comic(
+    path: &Path,
+    format: &str,
+    paths: impl IntoIterator<Item = String>,
+) -> (NewComic, Vec<NewPage>) {
+    let pages: Vec<NewPage> = paths
+        .into_iter()
+        .enumerate()
+        .map(|(i, path)| NewPage {
+            index: i as i64,
+            path,
+            width: None,
+            height: None,
+        })
+        .collect();
+    let comic = NewComic {
+        title: title_from_path(path),
+        author: None,
+        description: None,
+        cover_path: pages.first().map(|p| p.path.clone()),
+        file_path: path.to_string_lossy().into_owned(),
+        format: format.into(),
+        page_count: pages.len() as i64,
+        is_manga: false,
+        bookmark_data: None,
+        tags: Vec::new(),
+        content_fingerprint: None,
+    };
+    (comic, pages)
+}
+
+pub fn encode_jpeg(image: &image::DynamicImage) -> Result<Vec<u8>, AppError> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        .map_err(|error| AppError::Internal(error.to_string()))?;
+    Ok(bytes.into_inner())
 }
 
 pub trait ComicParser {
@@ -75,6 +118,7 @@ pub fn detect_and_parse(path: &Path) -> Result<(ComicFormat, NewComic, Vec<NewPa
         ComicFormat::Epub => epub::EpubParser::parse(path),
         ComicFormat::Pdf => pdf::PdfParser::parse(path),
         ComicFormat::Folder => folder::FolderParser::parse(path),
+        ComicFormat::SevenZip => sevenz::SevenZip::parse(path),
     }?;
 
     Ok((format, comic, pages))
@@ -97,6 +141,7 @@ pub fn extract_page(
         ComicFormat::Epub => epub::EpubParser::extract_page(path, page_path),
         ComicFormat::Pdf => pdf::PdfParser::extract_page(path, page_path),
         ComicFormat::Folder => folder::FolderParser::extract_page(path, page_path),
+        ComicFormat::SevenZip => sevenz::SevenZip::extract_page(path, page_path),
     }
 }
 

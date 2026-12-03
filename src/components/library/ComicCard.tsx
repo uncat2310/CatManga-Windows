@@ -69,7 +69,7 @@ export function ComicCard({
 
   return (
     <div
-      className={`group relative flex flex-col gap-2 rounded-[8px] border border-border/70 bg-card/90 p-2 shadow-[0_10px_26px_rgba(5,6,15,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:bg-[var(--elevated)] hover:shadow-[0_16px_32px_rgba(5,6,15,0.22)] ${
+      className={`cat-cover-card group relative flex flex-col gap-2 rounded-[8px] border border-border/70 bg-card/90 p-2 shadow-[0_10px_26px_rgba(5,6,15,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:bg-[var(--elevated)] hover:shadow-[0_16px_32px_rgba(5,6,15,0.22)] ${
         selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
       }`}
       style={{ contentVisibility: "auto", containIntrinsicSize: "320px" }}
@@ -94,7 +94,7 @@ export function ComicCard({
         aria-label={comic.isAvailable ? `Open ${comic.title}` : `${comic.title} is unavailable`}
         aria-disabled={!comic.isAvailable}
       >
-        <div ref={coverRef} className="relative aspect-[2/3] overflow-hidden rounded-[6px] bg-muted">
+        <div ref={coverRef} className="relative aspect-[2/3] overflow-hidden rounded-xl bg-muted">
           {coverUrl ? (
             <img
               src={coverUrl}
@@ -108,7 +108,7 @@ export function ComicCard({
             <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 overflow-hidden bg-[linear-gradient(145deg,#272a3a,#151621)] text-muted-foreground">
               <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full border-[14px] border-primary/10" />
               <BookOpen className="h-7 w-7 text-primary/70" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.16em]">No cover</span>
+              <span className="text-[10px] font-bold uppercase tracking-[0.16em]">暂无封面</span>
             </div>
           )}
           {progress > 0 && progress < 100 && (
@@ -132,7 +132,7 @@ export function ComicCard({
           <p className="truncate text-[13px] font-bold leading-tight text-card-foreground" title={comic.title}>
             {comic.title}
           </p>
-          <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{comic.pageCount} pages</p>
+          <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{comic.pageCount} 页</p>
           {comic.tags.length > 0 && (
             <p className="mt-1 truncate text-[10px] font-semibold text-[var(--mint)]" title={comic.tags.join(", ")}>
               {comic.tags.join(" | ")}
