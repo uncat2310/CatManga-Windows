@@ -75,5 +75,4 @@ export interface LibraryScanResult extends LibraryScanProgress {
 
 export interface OpenComicResponse {
   comic: Comic;
-  pages: Page[];
 }

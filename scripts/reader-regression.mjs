@@ -1,4 +1,4 @@
-import {readFile, stat, rename} from "node:fs/promises";
+import {readFile, readdir, stat, rename} from "node:fs/promises";
 import {createServer} from "node:http";
 import {execFileSync} from "node:child_process";
 import {join} from "node:path";
@@ -50,9 +50,9 @@ async function test(name,fn){try{await fn();report.push({name,ok:true});console.
 const reader='[data-controls]';
 const state=(k,v)=>"document.querySelector('[data-controls]')?.dataset."+k+" === "+JSON.stringify(v);
 const shown=()=>ready(state("controls","shown"));
-const hidden=async()=>{await ready(state("controls","hidden"));assert.equal(await page(count(".cat-reader-glass")),0);};
+const hidden=async()=>{await ready(state("controls","hidden"));assert.equal(await page(count(".cat-reader-tray:not(:has([inert])) .cat-reader-glass")),0);};
 const native=()=>invoke("plugin:window|is_fullscreen",{label:"main"});
-const capsule=".cat-reader-capsule";
+const capsule=".cat-reader-capsule:not([inert])";
 const openToolbar=async()=>{if(await page(count(capsule))) await click(capsule);await shown();};
 const captionWarnings=[];
 const originalOnMessage=ws.onmessage;
@@ -125,8 +125,8 @@ try{
   list=await invoke("list_comics",{filter:{sortBy:"title",sortOrder:"asc"}});
   for(const format of ["folder","cbz","cbr","pdf","7z","epub"])assert.ok(list.some(x=>x.format===format),format);
   for(const x of list){
-   const info=await invoke("get_comic_command",{id:x.id});assert.ok(info.pages.length>=2,x.format);
-   for(const index of [0,info.pages.length-1]){
+   const info=await invoke("get_comic_command",{id:x.id});assert.equal("pages" in info,false);assert.ok(info.comic.pageCount>=2,x.format);
+   for(const index of [0,info.comic.pageCount-1]){
     await page(`(async()=>{let url=await window.__TAURI_INTERNALS__.invoke("get_page_image",{comicId:${x.id},pageIndex:${index}});const im=new Image();im.src=url.replace(/^manga:\\/\\//,"http://manga.localhost/");await im.decode();if(!im.naturalWidth)throw Error("empty image");return true;})()`);
    }
    const thumbnail=await invoke("get_thumbnail",{comicId:x.id,thumbnailSize:220});
@@ -222,15 +222,31 @@ try{
  });
  await test("immersive: timeout, corner capsule, no hover auto-open, B and center click",async()=>{
   await ensureReader();await hidden();
+  await ready("getComputedStyle(document.querySelector('.cat-reader-capsule')).opacity==='1' && getComputedStyle(document.querySelector('.cat-reader-capsule')).transform==='none'");
   const rect=await page("(()=>{const r=document.querySelector('.cat-reader-capsule').getBoundingClientRect();return [r.x,r.y,r.width,r.height,innerWidth-r.right,innerHeight-r.bottom];})()");
   assert.deepEqual(rect.slice(2),[44,32,14,12]);
   await shot("reader-capsule");
   await c("Input.dispatchMouseEvent",{type:"mouseMoved",x:422,y:371});
   await c("Input.dispatchMouseEvent",{type:"mouseMoved",x:rect[0]+22,y:rect[1]+16});
-  await delay(250);assert.equal(await page(count(".cat-reader-glass")),0);
+  await delay(250);assert.equal(await page(count(".cat-reader-tray:not(:has([inert])) .cat-reader-glass")),0);
   await openToolbar();
   assert.equal(await page(count(capsule)),0);
   assert.match(await page("document.querySelector('.cat-page-count').textContent"),/^\d+ \/ \d+$/);
+  const centerPoint=await page("[innerWidth/2,innerHeight/2]");
+  for (const light of [false,true]) {
+   // Synthetic print texture over the QA page, below the controls.
+   await page(`(() => {const host=document.querySelector('[data-controls]');let bg=document.querySelector('#qa-print');
+    if(!bg){bg=document.createElement('div');bg.id='qa-print';host.prepend(bg);}
+    bg.style.cssText='position:absolute;inset:0;pointer-events:none;z-index:1;background:repeating-linear-gradient(35deg,'+
+    (${light}?'#fff 0 10px,#909090 10px 12px':'#131313 0 10px,#686868 10px 12px')+')';})()`);
+   await delay(180);await shot(light?"reader-expanded-light":"reader-expanded-dark");
+   for(let i=0;i<4;i++)await mouse(...centerPoint);
+   await shown();await delay(180);
+   assert.equal(await page("getComputedStyle(document.querySelector('.cat-reader-tray')).opacity"),"1");
+   await mouse(...centerPoint);await hidden();await delay(180);
+   await shot(light?"reader-capsule-light":"reader-capsule-dark");await openToolbar();
+  }
+  await page("document.querySelector('#qa-print')?.remove()");
   await shot("reader-expanded");
   await key("b","KeyB",66);await hidden();
   const center=await page("[innerWidth/2,innerHeight/2]");
@@ -256,9 +272,10 @@ try{
  });
  await test("WebDAV: authenticated listing, download, image-folder recognition",async()=>{
   const bytes=await readFile(join(fixture,"Demo Folder","1.png"));
+  let badCover=true;
   const server=createServer((q,r)=>{
    if(q.headers.authorization!=="Basic "+Buffer.from("qa:fake-pass").toString("base64")){r.writeHead(401);r.end();return;}
-   if(q.method==="GET"){r.writeHead(200,{"Content-Type":"image/png"});r.end(bytes);return;}
+   if(q.method==="GET"){r.writeHead(200,{"Content-Type":"image/png"});r.end(badCover ? Buffer.from("Unreadable cover") : bytes);return;}
    if(q.method!=="PROPFIND"){r.writeHead(405);r.end();return;}
    q.resume();
    const paths=q.url==="/dav/"?[["/dav/",true],["/dav/QA%20Remote/",true]]:[["/dav/QA%20Remote/",true],["/dav/QA%20Remote/2.png",false],["/dav/QA%20Remote/1.png",false]];
@@ -270,8 +287,13 @@ try{
    await assert.rejects(invoke("scan_dav_source",{address,username:"qa",password:"wrong"}));
    const books=await invoke("scan_dav_source",{address,username:"qa",password:"fake-pass"});
    assert.equal(books.length,1);assert.equal(books[0].format,"folder");
-   const out=await invoke("import_dav_book",{id:books[0].id});
-   const x=await invoke("add_comic",{request:{path:out}});assert.equal(x.pageCount,2);
+   const downloadRoot=join(db,"WebDAV Books");
+   const before=await readdir(downloadRoot).catch(error=>{if(error.code==="ENOENT")return [];throw error;});
+   await assert.rejects(invoke("import_dav_book",{id:books[0].id}));
+   assert.deepEqual((await readdir(downloadRoot)).sort(),before.sort());
+   badCover=false;
+   const id=await invoke("import_dav_book",{id:books[0].id});
+   const {comic}=await invoke("get_comic_command",{id});assert.equal(comic.pageCount,2);
   }finally{await new Promise(resolve=>server.close(resolve));}
  });
  await test("network dialog: SMB inputs, WebDAV switching and Escape",async()=>{
@@ -286,6 +308,21 @@ try{
   await click("[role=option]",1);
   await ready("!!document.querySelector('.cat-network input[type=password]')");
   await key("Escape","Escape",27);await ready("!document.querySelector('dialog[open] .cat-network')");
+ });
+ await test("9000-page CBZ opens and resumes at its last page",async()=>{
+  const x=await invoke("add_comic",{request:{path:join(db,"..","Large QA.cbz")}});
+  assert.equal(x.pageCount,9000);
+  const start=performance.now();
+  const info=await invoke("get_comic_command",{id:x.id});
+  console.log("LARGE_QA",JSON.stringify({pages:x.pageCount,openResponseBytes:Buffer.byteLength(JSON.stringify(info)),commandRoundTripMs:performance.now()-start}));
+  assert.equal("pages" in info,false);
+  await invoke("update_reading_progress",{comicId:x.id,currentPage:8999});
+  await page("location.reload()");
+  await ready(count('button[aria-label*="Large QA"]')+">0");
+  await click('button[aria-label*="Large QA"]');
+  await imgReady();
+  await ready("document.querySelector('.cat-page-count')?.textContent.trim()==='9000 / 9000'");
+  await key("Escape","Escape",27);await ready("!!document.querySelector('.cat-shelf-header')");
  });
  await test("remove from test library without deleting source",async()=>{
   for(const x of list.slice(0,2))await stat(x.filePath);

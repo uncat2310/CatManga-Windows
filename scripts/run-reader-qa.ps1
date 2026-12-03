@@ -24,6 +24,19 @@ foreach($n in 1,2){
 }
 [IO.Compression.ZipFile]::CreateFromDirectory($ep,(Join-Path $fixture 'Demo EPUB.epub'))
 $rar=Join-Path $root 'UI-QA\Demo RAR.cbr';if(Test-Path -LiteralPath $rar){Copy-Item -LiteralPath $rar -Destination $fixture}
+# A tiny synthetic PNG keeps the large-page-count fixture small.
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.IO.Compression
+$bitmap=New-Object Drawing.Bitmap 2,2
+$stream=New-Object IO.MemoryStream
+try {$bitmap.Save($stream,[Drawing.Imaging.ImageFormat]::Png);$png=$stream.ToArray()} finally {$bitmap.Dispose();$stream.Dispose()}
+$archive=[IO.Compression.ZipFile]::Open((Join-Path $qa 'Large QA.cbz'),[IO.Compression.ZipArchiveMode]::Create)
+try {
+ for($i=1;$i -le 9000;$i++){
+  $entry=$archive.CreateEntry(('{0:D5}.png' -f $i),[IO.Compression.CompressionLevel]::NoCompression).Open()
+  try {$entry.Write($png,0,$png.Length)} finally {$entry.Dispose()}
+ }
+} finally {$archive.Dispose()}
 $env:CATMANGA_QA_DATA=$db;$env:WEBVIEW2_USER_DATA_FOLDER=Join-Path $qa 'webview'
 $port=Get-Random -Minimum 39100 -Maximum 58000
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"

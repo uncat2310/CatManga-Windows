@@ -1,9 +1,8 @@
 import { atom } from "jotai";
-import type { Comic, Page } from "../types";
+import type { Comic } from "../types";
 
 export interface ReaderSession {
   comic: Comic;
-  pages: Page[];
   currentPage: number;
   readingMode: "single" | "double" | "webtoon";
   direction: "ltr" | "rtl";

@@ -3,7 +3,7 @@ import {invoke} from "@tauri-apps/api/core";
 import {Modal} from "glisse";
 import {Action,Choice} from "../ui/Controls";
 type Card={id:number,title:string,format:string};
-export function NetworkSources({importPaths}:{importPaths:(paths:string[])=>Promise<void>}) {
+export function NetworkSources({importPaths,collectionId,onImported}:{importPaths:(paths:string[])=>Promise<void>,collectionId?:number,onImported:()=>Promise<void>}) {
  const [open,setOpen]=useState(false),[kind,setKind]=useState("smb"),[address,setAddress]=useState(""),[username,setUsername]=useState(""),[password,setPassword]=useState(""),[cards,setCards]=useState<Card[]>([]),[busy,setBusy]=useState(false),[note,setNote]=useState("");
  async function scan(e:React.FormEvent){
   e.preventDefault();setBusy(true);setNote("");setCards([]);
@@ -22,8 +22,8 @@ export function NetworkSources({importPaths}:{importPaths:(paths:string[])=>Prom
  }
  async function download(card:Card){
    setBusy(true);setNote("正在把这一本保存到本地离线书库…");
-   try{await importPaths([await invoke<string>("import_dav_book",{id:card.id})]);setCards(x=>x.filter(c=>c.id!==card.id));setNote("下载完成，已添加到书架。");}
-   catch(e){setNote(String(e));}finally{setBusy(false);}
+   try{await invoke<number>("import_dav_book",{id:card.id,collectionId});setCards(x=>x.filter(c=>c.id!==card.id));setNote("下载完成，已添加到书架。");await onImported();}
+   catch(e){setNote("导入失败，可再次点击下载重试："+String(e));}finally{setBusy(false);}
  }
  return <>
   <Action onClick={()=>setOpen(true)}>网络书库</Action>

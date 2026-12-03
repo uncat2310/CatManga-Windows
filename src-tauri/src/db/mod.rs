@@ -7,7 +7,9 @@ pub mod migrations;
 pub mod models;
 
 use crate::error::AppError;
-use crate::types::{Collection, Comic, ComicFilter, Page, Tag};
+#[cfg(test)]
+use crate::types::Page;
+use crate::types::{Collection, Comic, ComicFilter, Tag};
 use models::*;
 
 pub type DbState = Arc<Mutex<Connection>>;
@@ -483,6 +485,7 @@ pub fn move_comics_to_collection(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn get_pages(db: &DbState, comic_id: i64) -> Result<Vec<Page>, AppError> {
     let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let mut stmt = conn.prepare(

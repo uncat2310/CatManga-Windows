@@ -21,6 +21,7 @@ export function useReader() {
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingProgressRef = useRef<{ comicId: number; page: number } | null>(null);
+  const currentPageRef = useRef(0);
   const openRequestIdRef = useRef(0);
   const progressWriteIdRef = useRef(0);
 
@@ -59,14 +60,14 @@ export function useReader() {
 
       const savedPage = Math.max(
         0,
-        Math.min(response.comic.currentPage, Math.max(0, response.pages.length - 1))
+        Math.min(response.comic.currentPage, Math.max(0, response.comic.pageCount - 1))
       );
       const currentPage = currentSettings.readerMode === "double"
         ? doubleSpreadStart(savedPage)
         : savedPage;
+      currentPageRef.current = currentPage;
       setSession({
         comic: response.comic,
-        pages: response.pages,
         currentPage,
         readingMode: currentSettings.readerMode,
         direction: response.comic.isManga ? "rtl" : currentSettings.direction,
@@ -77,7 +78,7 @@ export function useReader() {
       const progressWriteId = ++progressWriteIdRef.current;
       let progressError: string | null = null;
       try {
-        await orderedProgress.set(response.comic.id, visitedThrough(currentPage, response.pages.length, currentSettings.readerMode === "double"));
+        await orderedProgress.set(response.comic.id, visitedThrough(currentPage, response.comic.pageCount, currentSettings.readerMode === "double"));
       } catch (err) {
         progressError = formatError(err);
       }
@@ -85,7 +86,7 @@ export function useReader() {
       if (progressWriteIdRef.current === progressWriteId) {
         setError(progressError);
       }
-      void preloadPages(response.comic.id, response.pages, currentPage, currentSettings.preloadPages);
+      void preloadPages(response.comic.id, response.comic.pageCount, currentPage, currentSettings.preloadPages);
     } catch (err) {
       if (openRequestIdRef.current !== requestId) return;
       setSession(null);
@@ -123,17 +124,18 @@ export function useReader() {
 
   const goToPage = useCallback((page: number) => {
     if (!session) return;
-    const clamped = Math.max(0, Math.min(page, session.pages.length - 1));
-    if (clamped !== session.currentPage) {
+    const clamped = Math.max(0, Math.min(page, session.comic.pageCount - 1));
+    if (clamped !== currentPageRef.current) {
+      currentPageRef.current = clamped;
       updateSession({ currentPage: clamped });
       void preloadPages(
         session.comic.id,
-        session.pages,
+        session.comic.pageCount,
         clamped,
         settingsRef.current.preloadPages
       );
 
-      pendingProgressRef.current = { comicId: session.comic.id, page: visitedThrough(clamped, session.pages.length, session.readingMode === "double") };
+      pendingProgressRef.current = { comicId: session.comic.id, page: visitedThrough(clamped, session.comic.pageCount, session.readingMode === "double") };
       const progressWriteId = ++progressWriteIdRef.current;
       if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
       progressTimerRef.current = setTimeout(() => {
@@ -152,7 +154,7 @@ export function useReader() {
   }, [session, setError, updateSession]);
 
   const nextPage = useCallback(() => {
-    if (session) void goToPage(nextReaderPage(session.currentPage, session.pages.length, session.readingMode === "double"));
+    if (session) void goToPage(nextReaderPage(session.currentPage, session.comic.pageCount, session.readingMode === "double"));
   }, [session, goToPage]);
 
   const prevPage = useCallback(() => {
@@ -232,7 +234,7 @@ export function useReader() {
 
 async function preloadPages(
   comicId: number,
-  pages: { path: string }[],
+  pageCount: number,
   currentPage: number,
   preloadCount: number
 ) {
@@ -244,7 +246,7 @@ async function preloadPages(
 
   await Promise.all(
     [...candidates]
-      .filter((idx) => idx >= 0 && idx < pages.length)
+      .filter((idx) => idx >= 0 && idx < pageCount)
       .map(async (idx) => {
         try {
           await getPageImage(comicId, idx);

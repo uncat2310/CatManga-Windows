@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { Provider, createStore } from "jotai";
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppSettings, Comic, OpenComicResponse, Page } from "../types";
+import type { AppSettings, Comic, OpenComicResponse } from "../types";
 import { readerErrorAtom } from "../state/readerAtom";
 import { defaultSettings, settingsAtom } from "../state/settingsAtom";
+import { ReaderView } from "../components/reader/ReaderView";
 import { useReader } from "./useReader";
 
 const mocks = vi.hoisted(() => ({
@@ -45,15 +46,7 @@ function comic(id: number): Comic {
 }
 
 function response(id: number): OpenComicResponse {
-  const pages: Page[] = [0, 1, 2].map((index) => ({
-    id: id * 10 + index,
-    comicId: id,
-    index,
-    path: `${index}.jpg`,
-    width: null,
-    height: null,
-  }));
-  return { comic: comic(id), pages };
+  return { comic: comic(id) };
 }
 
 function deferred<T>() {
@@ -85,6 +78,42 @@ describe("useReader", () => {
     mocks.getComic.mockReset();
     mocks.updateReadingProgress.mockReset().mockResolvedValue(undefined);
     mocks.getPageImage.mockReset().mockResolvedValue("manga://page");
+  });
+
+  it.each([[true, 0], [false, 1]])("saves the last observed webtoon page on exit (return to cover: %s)", async (returnToCover, expected) => {
+    vi.useFakeTimers();
+    try {
+      mocks.getComic.mockResolvedValue(response(1));
+      const { Wrapper } = wrapper({ readerMode: "webtoon" });
+      const view = render(<ReaderView comicId={1} onClose={() => {}} />, { wrapper: Wrapper });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+      const viewport = view.container.querySelector<HTMLElement>(".overflow-y-auto")!;
+      mocks.updateReadingProgress.mockClear();
+      act(() => {
+        viewport.scrollTop = 720;
+        fireEvent.scroll(viewport);
+        if (returnToCover) {
+          viewport.scrollTop = 0;
+          fireEvent.scroll(viewport);
+        }
+      });
+      view.unmount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(mocks.updateReadingProgress.mock.calls).toEqual([[1, expected]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores the last spread of a large book from its count alone", async () => {
+    const book = { ...comic(1), pageCount: 9000, currentPage: 12345 };
+    mocks.getComic.mockResolvedValue({ comic: book });
+    const { Wrapper } = wrapper();
+    const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
+    await act(async () => result.current.openComic(1));
+    expect(result.current.session?.currentPage).toBe(8999);
+    act(() => result.current.nextPage());
+    expect(result.current.session?.currentPage).toBe(8999);
   });
 
   it("ignores a stale open response", async () => {

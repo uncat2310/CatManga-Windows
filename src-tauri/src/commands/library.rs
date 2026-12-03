@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::bookmark;
 use crate::cache::{CacheState, CachedImage};
 use crate::db::{
-    comic_exists_by_path, delete_comic, get_comic, get_comics, get_pages, get_setting_i64,
+    comic_exists_by_path, delete_comic, get_comic, get_comics, get_setting_i64,
     insert_comic_with_pages, list_availability_records, refresh_comic_content, update_availability,
     update_content_fingerprint, update_favorite, update_progress, DbState,
 };
@@ -53,6 +53,16 @@ pub async fn add_comic(
     cache: State<'_, CacheState>,
     request: AddComicRequest,
 ) -> Result<Comic, AppError> {
+    let id = import_comic(&db, &cache, request).await?;
+    get_comic(&db, id)
+}
+
+// Success is the database commit. A cache fill is optional after that point.
+pub(crate) async fn import_comic(
+    db: &DbState,
+    cache: &CacheState,
+    request: AddComicRequest,
+) -> Result<i64, AppError> {
     let path = PathBuf::from(&request.path);
     if !path.exists() {
         return Err(AppError::NotFound(request.path));
@@ -61,7 +71,7 @@ pub async fn add_comic(
     let canonical = std::fs::canonicalize(&path)?;
     let path_str = canonical.to_string_lossy().to_string();
 
-    if comic_exists_by_path(&db, &path_str)? {
+    if comic_exists_by_path(db, &path_str)? {
         return Err(AppError::Internal(
             "Comic already exists in library".to_string(),
         ));
@@ -86,7 +96,7 @@ pub async fn add_comic(
     // Validate and prepare the cover before inserting the database row. A failed cover decode
     // must not leave an apparently imported comic with no readable first page.
     let prepared_thumbnail = if let Some(first_page) = pages.first() {
-        let thumbnail_size = get_setting_i64(&db, "thumbnailSize", 300, 96, 1024)? as u32;
+        let thumbnail_size = get_setting_i64(db, "thumbnailSize", 300, 96, 1024)? as u32;
         let page_path = first_page.path.clone();
         let canonical_for_thumb = canonical.clone();
         let thumb = tauri::async_runtime::spawn_blocking(move || {
@@ -99,22 +109,20 @@ pub async fn add_comic(
         None
     };
 
-    let comic_id = insert_comic_with_pages(&db, &new_comic, &pages, request.collection_id)?;
+    let comic_id = insert_comic_with_pages(db, &new_comic, &pages, request.collection_id)?;
 
     if let Some((thumbnail_size, thumb)) = prepared_thumbnail {
         let cache_key = format!("thumb:{}:{}", comic_id, thumbnail_size);
-        cache
-            .insert(
-                cache_key,
-                CachedImage {
-                    bytes: thumb.into(),
-                    mime_type: "image/jpeg".to_string(),
-                },
-            )
-            .map_err(AppError::Internal)?;
+        let _ = cache.insert(
+            cache_key,
+            CachedImage {
+                bytes: thumb.into(),
+                mime_type: "image/jpeg".to_string(),
+            },
+        );
     }
 
-    get_comic(&db, comic_id)
+    Ok(comic_id)
 }
 
 #[tauri::command]
@@ -443,8 +451,7 @@ pub async fn get_comic_command(
     id: i64,
 ) -> Result<OpenComicResponse, AppError> {
     let comic = get_comic(&db, id)?;
-    let pages = get_pages(&db, id)?;
-    Ok(OpenComicResponse { comic, pages })
+    Ok(OpenComicResponse { comic })
 }
 
 #[tauri::command]

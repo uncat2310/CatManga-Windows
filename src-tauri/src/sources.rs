@@ -318,7 +318,14 @@ pub async fn scan_dav_source(
     Ok(cards)
 }
 #[tauri::command]
-pub async fn import_dav_book(id: usize, app: AppHandle, state: State<'_, DavState>) -> R<String> {
+pub async fn import_dav_book(
+    id: usize,
+    collection_id: Option<i64>,
+    app: AppHandle,
+    state: State<'_, DavState>,
+    db: State<'_, crate::db::DbState>,
+    image_cache: State<'_, crate::cache::CacheState>,
+) -> R<i64> {
     let (s, card, item) = {
         let lock = state.0.lock().map_err(err)?;
         let (s, items) = lock.as_ref().ok_or("请先读取 WebDAV 书库")?;
@@ -329,7 +336,7 @@ pub async fn import_dav_book(id: usize, app: AppHandle, state: State<'_, DavStat
         .map(PathBuf::from)
         .unwrap_or(app.path().app_data_dir().map_err(err)?)
         .join("WebDAV Books");
-    tauri::async_runtime::spawn_blocking(move || {
+    let (draft, name) = tauri::async_runtime::spawn_blocking(move || {
         let max = 768 * 1024 * 1024u64;
         fs::create_dir_all(&cache).map_err(err)?;
         let draft = tempfile::tempdir_in(&cache).map_err(err)?;
@@ -381,11 +388,19 @@ pub async fn import_dav_book(id: usize, app: AppHandle, state: State<'_, DavStat
                 title
             }
         };
-        let dir = draft.keep();
-        Ok(dir.join(name).to_string_lossy().into_owned())
+        Ok::<_, String>((draft, name))
     })
     .await
-    .map_err(err)?
+    .map_err(err)??;
+    let request = crate::types::AddComicRequest {
+        path: draft.path().join(name).to_string_lossy().into_owned(),
+        collection_id,
+    };
+    let id = crate::commands::library::import_comic(&db, &image_cache, request)
+        .await
+        .map_err(err)?;
+    let _ = draft.keep();
+    Ok(id)
 }
 
 #[cfg(test)]

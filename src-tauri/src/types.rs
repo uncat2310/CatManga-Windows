@@ -38,6 +38,7 @@ pub struct Tag {
     pub created_at: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page {
@@ -99,5 +100,4 @@ pub struct AddComicRequest {
 #[serde(rename_all = "camelCase")]
 pub struct OpenComicResponse {
     pub comic: Comic,
-    pub pages: Vec<Page>,
 }

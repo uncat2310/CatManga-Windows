@@ -310,7 +310,7 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
             >
               添加目录
             </Action>
-            <NetworkSources importPaths={importPaths} />
+            <NetworkSources importPaths={importPaths} collectionId={filter.collectionId} onImported={() => refresh(false, false)} />
 {onOpenSettings && (
               <Action
                 type="button"
