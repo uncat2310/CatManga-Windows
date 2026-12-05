@@ -61,6 +61,10 @@ pub struct ComicFilter {
     pub sort_order: Option<String>, // asc | desc
 }
 
+fn default_auto_scan_interval() -> i64 {
+    5
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -72,6 +76,8 @@ pub struct AppSettings {
     pub ui_hide_delay: i64,  // ms
     pub preload_pages: i64,
     pub thumbnail_size: i64,
+    #[serde(default = "default_auto_scan_interval")]
+    pub auto_scan_interval: i64, // minutes; 0 = manual + startup only
 }
 
 impl Default for AppSettings {
@@ -85,6 +91,7 @@ impl Default for AppSettings {
             ui_hide_delay: 3000,
             preload_pages: 3,
             thumbnail_size: 300,
+            auto_scan_interval: 5,
         }
     }
 }
@@ -100,4 +107,42 @@ pub struct AddComicRequest {
 #[serde(rename_all = "camelCase")]
 pub struct OpenComicResponse {
     pub comic: Comic,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateComicMetadataRequest {
+    pub id: i64,
+    pub title: String,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub is_manga: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedCount {
+    pub id: i64,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryStats {
+    pub all: i64,
+    pub reading: i64,
+    pub unread: i64,
+    pub finished: i64,
+    pub favorite: i64,
+    pub collections: Vec<NamedCount>,
+    pub tags: Vec<NamedCount>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFolder {
+    pub id: i64,
+    pub path: String,
+    pub collection_id: Option<i64>,
+    pub created_at: String,
 }

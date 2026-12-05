@@ -4,9 +4,12 @@ import type {
   Collection,
   Comic,
   ComicFilter,
+  LibraryFolder,
   LibraryScanResult,
+  LibraryStats,
   OpenComicResponse,
   Tag,
+  UpdateComicMetadataRequest,
 } from "../types";
 
 export async function addComic(request: AddComicRequest): Promise<Comic> {
@@ -23,6 +26,25 @@ export async function refreshLibrary(): Promise<LibraryScanResult> {
 
 export async function cancelLibraryRefresh(): Promise<boolean> {
   return invoke<boolean>("cancel_library_refresh");
+}
+
+export async function listLibraryFolders(): Promise<LibraryFolder[]> {
+  return invoke<LibraryFolder[]>("list_library_folders");
+}
+
+export async function addLibraryFolder(
+  path: string,
+  collectionId?: number
+): Promise<LibraryFolder> {
+  return invoke<LibraryFolder>("add_library_folder", { path, collectionId });
+}
+
+export async function removeLibraryFolder(id: number): Promise<void> {
+  return invoke("remove_library_folder", { id });
+}
+
+export async function syncLibraryFolders(): Promise<LibraryScanResult> {
+  return invoke<LibraryScanResult>("sync_library_folders");
 }
 
 export async function listCollections(): Promise<Collection[]> {
@@ -101,4 +123,20 @@ export async function removeComics(comicIds: number[]): Promise<void> {
 
 export async function removeComic(id: number): Promise<void> {
   return invoke("remove_comic", { id });
+}
+
+export async function updateComicMetadata(request: UpdateComicMetadataRequest): Promise<Comic> {
+  return invoke<Comic>("update_comic_metadata", { request });
+}
+
+export async function getComicCollectionIds(comicId: number): Promise<number[]> {
+  return invoke<number[]>("get_comic_collection_ids", { comicId });
+}
+
+export async function getLibraryStats(): Promise<LibraryStats> {
+  return invoke<LibraryStats>("get_library_stats");
+}
+
+export async function revealComicInExplorer(id: number): Promise<void> {
+  return invoke("reveal_comic_in_explorer", { id });
 }

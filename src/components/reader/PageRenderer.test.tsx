@@ -15,8 +15,8 @@ describe("PageRenderer", () => {
       <PageRenderer comicId={1} pageIndex={0} fitMode="fitPage" zoom={1} />
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("img", { name: "Page 1" })).toHaveAttribute(
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("img", { name: "第 1 页" })).toHaveAttribute(
       "src",
       "manga://page/1/0"
     );

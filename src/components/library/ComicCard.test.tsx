@@ -28,9 +28,10 @@ const comic: Comic = {
 };
 
 describe("ComicCard", () => {
-  it("keeps open and action controls independent", () => {
+  it("keeps open, favorite, and context menu controls independent", () => {
     const onClick = vi.fn();
     const onToggleFavorite = vi.fn();
+    const onOpenMenu = vi.fn();
     render(
       <ComicCard
         comic={comic}
@@ -38,14 +39,19 @@ describe("ComicCard", () => {
         onClick={onClick}
         onToggleFavorite={onToggleFavorite}
         onRemove={vi.fn()}
+        onOpenMenu={onOpenMenu}
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Test Comic to favorites" }));
+    fireEvent.click(screen.getByRole("button", { name: "喜欢 Test Comic" }));
     expect(onToggleFavorite).toHaveBeenCalledWith(1, true);
     expect(onClick).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Open Test Comic" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test Comic 的更多操作" }));
+    expect(onOpenMenu).toHaveBeenCalledOnce();
+    expect(onClick).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "打开 Test Comic" }));
     expect(onClick).toHaveBeenCalledOnce();
   });
 
@@ -62,9 +68,9 @@ describe("ComicCard", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Test Comic is unavailable" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test Comic 不可用" }));
     expect(onClick).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Remove Test Comic from library" }));
+    fireEvent.click(screen.getByRole("button", { name: "从书架移除 Test Comic" }));
     expect(onRemove).toHaveBeenCalledWith(1);
   });
 });

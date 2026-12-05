@@ -9,14 +9,24 @@ interface PageRendererProps {
   fitMode: "fitPage" | "fitWidth" | "fitHeight" | "original";
   zoom: number;
   lazy?: boolean;
+  webtoon?: boolean;
 }
 
-export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }: PageRendererProps) {
+export function PageRenderer({
+  comicId,
+  pageIndex,
+  fitMode,
+  zoom,
+  lazy = false,
+  webtoon = false,
+}: PageRendererProps) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [shouldLoad, setShouldLoad] = useState(!lazy);
   const [retryVersion, setRetryVersion] = useState(0);
+  const [baseSize, setBaseSize] = useState<{ width: number; height: number } | null>(null);
   const placeholderRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     if (!lazy) {
@@ -45,6 +55,7 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
     let cancelled = false;
     setSrc(null);
     setError(null);
+    setBaseSize(null);
     getPageImage(comicId, pageIndex)
       .then((url) => {
         if (!cancelled) setSrc(url);
@@ -61,6 +72,30 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
     };
   }, [comicId, pageIndex, retryVersion, shouldLoad]);
 
+  // Keep measured base size synced with fitMode and viewport resizes while at 100%.
+  useEffect(() => {
+    if (zoom !== 1) return;
+    const img = imgRef.current;
+    if (!img) {
+      setBaseSize(null);
+      return;
+    }
+    const syncBase = () => {
+      if (img.clientWidth > 0 && img.clientHeight > 0) {
+        setBaseSize((prev) =>
+          prev && prev.width === img.clientWidth && prev.height === img.clientHeight
+            ? prev
+            : { width: img.clientWidth, height: img.clientHeight }
+        );
+      }
+    };
+    syncBase();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncBase);
+    observer.observe(img);
+    return () => observer.disconnect();
+  }, [fitMode, src, zoom]);
+
   if (!src) {
     return (
       <div
@@ -73,18 +108,22 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
         {shouldLoad ? (
           error ? (
             <div className="flex flex-col items-center gap-3">
-              <span>{`Failed to load page ${pageIndex + 1}: ${error}`}</span>
+              <span>{`第 ${pageIndex + 1} 页加载失败：${error}`}</span>
               <button
                 type="button"
-                className="flex items-center gap-1 rounded-md bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20"
+                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-sm text-foreground hover:bg-white/20"
                 onClick={() => setRetryVersion((current) => current + 1)}
               >
-                <RotateCw className="h-4 w-4" />
-                Retry
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+                重试
               </button>
             </div>
-          ) : "Loading..."
-        ) : `Page ${pageIndex + 1}`}
+          ) : (
+            <span className="text-sm">正在加载第 {pageIndex + 1} 页…</span>
+          )
+        ) : (
+          `第 ${pageIndex + 1} 页`
+        )}
       </div>
     );
   }
@@ -93,19 +132,54 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
     fitMode === "fitWidth"
       ? "h-auto w-full"
       : fitMode === "fitHeight"
-      ? "h-full w-auto"
-      : fitMode === "original"
-      ? "h-auto w-auto"
-      : "max-h-full max-w-full";
+        ? "h-full w-auto"
+        : fitMode === "original"
+          ? "h-auto w-auto"
+          : "max-h-full max-w-full";
+
+  const isZoomed = Math.abs(zoom - 1) > 0.001;
+  const zoomedStyle: React.CSSProperties | undefined = (() => {
+    if (!isZoomed) return undefined;
+    if (webtoon || fitMode === "fitWidth") {
+      return {
+        width: `${Math.round(zoom * 100)}%`,
+        height: "auto",
+        maxWidth: "none",
+        maxHeight: "none",
+      };
+    }
+    if (baseSize && baseSize.width > 0 && baseSize.height > 0) {
+      return {
+        width: `${Math.round(baseSize.width * zoom)}px`,
+        height: `${Math.round(baseSize.height * zoom)}px`,
+        maxWidth: "none",
+        maxHeight: "none",
+      };
+    }
+    return {
+      transform: `scale(${zoom})`,
+      transformOrigin: "center center",
+    };
+  })();
 
   return (
-    <img data-glisse-backdrop="" crossOrigin="anonymous"
+    <img
+      ref={imgRef}
+      data-glisse-backdrop=""
+      crossOrigin="anonymous"
       src={src}
-      alt={`Page ${pageIndex + 1}`}
-      className={cn("select-none object-contain", sizeClass)}
-      style={{
-        transform: `scale(${zoom})`,
-        transformOrigin: "center center",
+      alt={`第 ${pageIndex + 1} 页`}
+      className={cn("select-none object-contain shrink-0", !isZoomed && sizeClass)}
+      style={zoomedStyle}
+      onLoad={(event) => {
+        if (zoom === 1) {
+          const img = event.currentTarget;
+          if (img.clientWidth > 0 && img.clientHeight > 0) {
+            setBaseSize({ width: img.clientWidth, height: img.clientHeight });
+          } else if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            setBaseSize({ width: img.naturalWidth, height: img.naturalHeight });
+          }
+        }
       }}
       draggable={false}
       loading={lazy ? "lazy" : "eager"}
@@ -113,4 +187,3 @@ export function PageRenderer({ comicId, pageIndex, fitMode, zoom, lazy = false }
     />
   );
 }
-

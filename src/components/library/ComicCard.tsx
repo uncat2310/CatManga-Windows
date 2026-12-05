@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Heart, Trash2 } from "lucide-react";
+import { AlertTriangle, BookOpen, Heart, MoreHorizontal, Trash2 } from "lucide-react";
 import type { Comic } from "../../types";
 import { getThumbnail } from "../../services/reader";
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +12,7 @@ interface ComicCardProps {
   onToggleSelect?: (id: number) => void;
   onToggleFavorite: (id: number, favorite: boolean) => void;
   onRemove: (id: number) => void;
+  onOpenMenu?: (comic: Comic, x: number, y: number) => void;
 }
 
 export function ComicCard({
@@ -23,8 +24,10 @@ export function ComicCard({
   onToggleSelect,
   onToggleFavorite,
   onRemove,
+  onOpenMenu,
 }: ComicCardProps) {
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [coverStatus, setCoverStatus] = useState<"loading" | "ready" | "empty">("loading");
   const [shouldLoadCover, setShouldLoadCover] = useState(false);
   const coverRef = useRef<HTMLDivElement | null>(null);
 
@@ -47,13 +50,19 @@ export function ComicCard({
   useEffect(() => {
     if (!shouldLoadCover) return;
     let cancelled = false;
-    setCoverUrl(null);
+    setCoverStatus("loading");
     getThumbnail(comic.id, thumbnailSize)
       .then((url) => {
-        if (!cancelled) setCoverUrl(url);
+        if (!cancelled) {
+          setCoverUrl(url);
+          setCoverStatus(url ? "ready" : "empty");
+        }
       })
       .catch(() => {
-        if (!cancelled) setCoverUrl(null);
+        if (!cancelled) {
+          setCoverUrl(null);
+          setCoverStatus("empty");
+        }
       });
 
     return () => {
@@ -62,109 +71,172 @@ export function ComicCard({
   }, [comic.id, shouldLoadCover, thumbnailSize]);
 
   const hasStarted = Boolean(comic.lastReadAt);
-  const progress = hasStarted && comic.pageCount > 0
-    ? Math.min(100, ((comic.currentPage + 1) / comic.pageCount) * 100)
-    : 0;
-  const isDone = hasStarted && comic.pageCount > 0 && comic.currentPage >= comic.pageCount - 1;
+  const progress =
+    hasStarted && comic.pageCount > 0
+      ? Math.min(100, ((comic.currentPage + 1) / comic.pageCount) * 100)
+      : 0;
+  const isDone =
+    hasStarted && comic.pageCount > 0 && comic.currentPage >= comic.pageCount - 1;
+
+  const formatLabel = comic.format === "folder" ? "目录" : comic.format.toUpperCase();
+  const pageSubtitle =
+    hasStarted && !isDone && comic.pageCount > 0
+      ? `${Math.min(comic.pageCount, comic.currentPage + 1)} / ${comic.pageCount} 页`
+      : `${comic.pageCount} 页`;
 
   return (
     <div
-      className={`cat-cover-card group relative flex flex-col gap-2 rounded-[8px] border border-border/70 bg-card/90 p-2 shadow-[0_10px_26px_rgba(5,6,15,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:bg-[var(--elevated)] hover:shadow-[0_16px_32px_rgba(5,6,15,0.22)] ${
-        selected ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
+      className={`cat-cover-card group relative flex flex-col gap-2 ${
+        selected ? "rounded-xl ring-2 ring-primary ring-offset-2 ring-offset-background" : ""
       }`}
-      style={{ contentVisibility: "auto", containIntrinsicSize: "320px" }}
+      style={{ contentVisibility: "auto", containIntrinsicSize: "300px" }}
+      onContextMenu={(event) => {
+        if (!onOpenMenu || selectMode) return;
+        event.preventDefault();
+        onOpenMenu(comic, event.clientX, event.clientY);
+      }}
     >
       {selectMode && (
-        <label className="absolute left-3 top-3 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-background/90 shadow">
+        <label className="absolute left-2.5 top-2.5 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-background/90 shadow">
           <input
             type="checkbox"
             checked={selected}
             onChange={() => onToggleSelect?.(comic.id)}
-            aria-label={`Select ${comic.title}`}
+            aria-label={`选择 ${comic.title}`}
             className="h-4 w-4 accent-primary"
           />
         </label>
       )}
+
       <button
         type="button"
-        className={`flex min-w-0 flex-col gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        className={`flex min-w-0 flex-col gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl ${
           comic.isAvailable ? "" : "opacity-70"
         }`}
         onClick={comic.isAvailable || selectMode ? onClick : undefined}
-        aria-label={comic.isAvailable ? `Open ${comic.title}` : `${comic.title} is unavailable`}
+        aria-label={comic.isAvailable ? `打开 ${comic.title}` : `${comic.title} 不可用`}
         aria-disabled={!comic.isAvailable}
       >
-        <div ref={coverRef} className="relative aspect-[2/3] overflow-hidden rounded-xl bg-muted">
-          {coverUrl ? (
+        <div
+          ref={coverRef}
+          className="cat-cover-frame relative aspect-[2/3] overflow-hidden rounded-xl bg-muted"
+        >
+          {coverStatus === "ready" && coverUrl ? (
             <img
               src={coverUrl}
               alt={comic.title}
-              className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+              className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
               draggable={false}
               loading="lazy"
               decoding="async"
             />
+          ) : coverStatus === "loading" ? (
+            <div className="cm-skeleton h-full w-full" aria-hidden="true" />
           ) : (
-            <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 overflow-hidden bg-[linear-gradient(145deg,#272a3a,#151621)] text-muted-foreground">
-              <div className="absolute -right-8 -top-8 h-24 w-24 rounded-full border-[14px] border-primary/10" />
-              <BookOpen className="h-7 w-7 text-primary/70" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.16em]">暂无封面</span>
+            <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 overflow-hidden bg-muted text-muted-foreground">
+              <BookOpen className="h-7 w-7 opacity-65" aria-hidden="true" />
+              <span className="text-[11px] font-medium">暂无封面</span>
             </div>
           )}
+
+          {!selectMode && comic.isAvailable && (
+            <span className="absolute left-2 top-2 rounded-md bg-black/55 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white/90 backdrop-blur-sm">
+              {formatLabel}
+            </span>
+          )}
+
+          {comic.isFavorite && comic.isAvailable && (
+            <span
+              className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 backdrop-blur-sm"
+              aria-hidden="true"
+            >
+              <Heart className="cm-heart-filled h-3.5 w-3.5" />
+            </span>
+          )}
+
+          {isDone && comic.isAvailable && (
+            <div className="absolute bottom-2 left-2 rounded-md border border-white/15 bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+              已读完
+            </div>
+          )}
+
           {progress > 0 && progress < 100 && (
-            <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50">
-              <div className="h-full bg-[var(--mint)] shadow-[0_0_10px_var(--mint)]" style={{ width: `${progress}%` }} />
+            <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/45">
+              <div
+                className="h-full bg-white/90"
+                style={{ width: `${progress}%` }}
+              />
             </div>
           )}
-          {isDone && (
-            <div className="absolute right-2 top-2 rounded-[4px] border border-white/20 bg-black/55 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white backdrop-blur-sm">
-              Complete
-            </div>
-          )}
+
           {!comic.isAvailable && (
-            <div className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded-[4px] bg-destructive/90 px-1.5 py-1 text-[10px] font-bold uppercase tracking-wide text-destructive-foreground shadow-lg">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              Unavailable
+            <div className="absolute inset-x-2 top-2 flex items-center justify-center gap-1 rounded-md bg-destructive/90 px-1.5 py-1 text-[10px] font-bold text-destructive-foreground shadow">
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              不可用
             </div>
           )}
         </div>
-        <div className="min-w-0 pr-12">
-          <p className="truncate text-[13px] font-bold leading-tight text-card-foreground" title={comic.title}>
+
+        <div className="min-w-0 pr-1">
+          <p className="cat-cover-title text-card-foreground" title={comic.title}>
             {comic.title}
           </p>
-          <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{comic.pageCount} 页</p>
+          <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-muted-foreground">
+            {pageSubtitle}
+            {comic.author ? ` · ${comic.author}` : ""}
+          </p>
           {comic.tags.length > 0 && (
-            <p className="mt-1 truncate text-[10px] font-semibold text-[var(--mint)]" title={comic.tags.join(", ")}>
-              {comic.tags.join(" | ")}
+            <p
+              className="mt-0.5 truncate text-[11px] font-medium text-muted-foreground"
+              title={comic.tags.join(" / ")}
+            >
+              {comic.tags.map((t) => `#${t}`).join(" ")}
             </p>
           )}
         </div>
+
         {!comic.isAvailable && comic.availabilityError && (
-          <p className="truncate text-[10px] text-destructive" title={comic.availabilityError}>
+          <p className="truncate text-[11px] text-destructive" title={comic.availabilityError}>
             {comic.availabilityError}
           </p>
         )}
       </button>
+
       {!selectMode && (
-        <div className="absolute bottom-2 right-2 flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-        <button
-          type="button"
-          className="rounded-[5px] p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
-          onClick={() => onToggleFavorite(comic.id, !comic.isFavorite)}
-          title={comic.isFavorite ? "Remove favorite" : "Add favorite"}
-          aria-label={comic.isFavorite ? `Remove ${comic.title} from favorites` : `Add ${comic.title} to favorites`}
-        >
-          <Heart className={`h-4 w-4 ${comic.isFavorite ? "fill-primary text-primary" : ""}`} />
-        </button>
-        <button
-          type="button"
-          className="rounded-[5px] p-1.5 text-muted-foreground hover:bg-secondary hover:text-destructive"
-          onClick={() => onRemove(comic.id)}
-          title="Remove"
-          aria-label={`Remove ${comic.title} from library`}
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
+        <div className="cat-card-actions absolute bottom-0 right-0 flex items-center gap-0.5 rounded-lg border border-border bg-background/95 p-0.5 shadow-sm backdrop-blur-sm">
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            onClick={() => onToggleFavorite(comic.id, !comic.isFavorite)}
+            title={comic.isFavorite ? "取消喜欢" : "加入喜欢"}
+            aria-label={comic.isFavorite ? `取消喜欢 ${comic.title}` : `喜欢 ${comic.title}`}
+          >
+            <Heart className={`h-3.5 w-3.5 ${comic.isFavorite ? "cm-heart-filled" : ""}`} />
+          </button>
+          {onOpenMenu && (
+            <button
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                onOpenMenu(comic, rect.left, rect.bottom + 4);
+              }}
+              title="更多操作"
+              aria-label={`${comic.title} 的更多操作`}
+              aria-haspopup="menu"
+            >
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-destructive"
+            onClick={() => onRemove(comic.id)}
+            title="从书架移除"
+            aria-label={`从书架移除 ${comic.title}`}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </div>

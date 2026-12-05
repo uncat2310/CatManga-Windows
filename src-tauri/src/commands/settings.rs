@@ -46,6 +46,9 @@ pub async fn get_settings(db: State<'_, DbState>) -> Result<AppSettings, AppErro
     if let Some(v) = map.get("thumbnailSize") {
         settings.thumbnail_size = v.parse().unwrap_or(300);
     }
+    if let Some(v) = map.get("autoScanInterval") {
+        settings.auto_scan_interval = v.parse().unwrap_or(5);
+    }
 
     Ok(normalize_settings(settings))
 }
@@ -67,6 +70,7 @@ pub async fn save_settings(db: State<'_, DbState>, settings: AppSettings) -> Res
     stmt.execute(["uiHideDelay", &settings.ui_hide_delay.to_string()])?;
     stmt.execute(["preloadPages", &settings.preload_pages.to_string()])?;
     stmt.execute(["thumbnailSize", &thumbnail_size_value])?;
+    stmt.execute(["autoScanInterval", &settings.auto_scan_interval.to_string()])?;
     drop(stmt);
     tx.commit()?;
     Ok(())
@@ -107,6 +111,7 @@ fn normalize_settings(mut settings: AppSettings) -> AppSettings {
     settings.ui_hide_delay = settings.ui_hide_delay.clamp(0, 30_000);
     settings.preload_pages = settings.preload_pages.clamp(0, 20);
     settings.thumbnail_size = settings.thumbnail_size.clamp(96, 1024);
+    settings.auto_scan_interval = settings.auto_scan_interval.clamp(0, 1440);
     settings
 }
 

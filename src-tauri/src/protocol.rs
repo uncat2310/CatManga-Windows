@@ -14,6 +14,8 @@ pub fn handle_manga_request(request: Request<Vec<u8>>, cache: CacheState) -> Res
 
     let cache_key = if parts.len() >= 3 && parts[0] == "page" {
         format!("page:{}:{}", parts[1], parts[2])
+    } else if parts.len() >= 4 && parts[0] == "pthumb" {
+        format!("pthumb:{}:{}:{}", parts[1], parts[2], parts[3])
     } else if parts.len() >= 3 && parts[0] == "thumb" {
         format!("thumb:{}:{}", parts[1], parts[2])
     } else if parts.len() >= 2 && parts[0] == "thumb" {

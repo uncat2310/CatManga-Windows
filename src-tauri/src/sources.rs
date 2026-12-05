@@ -67,16 +67,18 @@ fn discover(p: &Path, depth: usize, dirs: &mut usize, output: &mut Vec<String>) 
     }
     Ok(())
 }
+pub(crate) fn discover_books_in_path(path: &Path) -> R<Vec<String>> {
+    let mut out = Vec::new();
+    discover(path, 0, &mut 0, &mut out)?;
+    crate::parser::natural_sort_strings(&mut out);
+    Ok(out)
+}
+
 #[tauri::command]
 pub async fn scan_source(path: String) -> R<Vec<String>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut out = Vec::new();
-        discover(Path::new(&path), 0, &mut 0, &mut out)?;
-        crate::parser::natural_sort_strings(&mut out);
-        Ok(out)
-    })
-    .await
-    .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || discover_books_in_path(Path::new(&path)))
+        .await
+        .map_err(err)?
 }
 
 #[derive(Clone)]
@@ -97,8 +99,9 @@ pub struct DavCard {
     title: String,
     format: String,
 }
+type DavSession = (Server, Vec<(DavCard, Item)>);
 #[derive(Default)]
-pub struct DavState(std::sync::Mutex<Option<(Server, Vec<(DavCard, Item)>)>>);
+pub struct DavState(std::sync::Mutex<Option<DavSession>>);
 impl Server {
     fn req(&self, method: Method, url: &Url) -> reqwest::blocking::RequestBuilder {
         let r = self.client.request(method, url.clone());

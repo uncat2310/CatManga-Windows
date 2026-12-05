@@ -130,6 +130,18 @@ const MIGRATIONS: [&[(u32, &str)]; 1] = [&[
               );
         "#,
     ),
+    (
+        10,
+        r#"
+            CREATE TABLE IF NOT EXISTS library_folders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                path TEXT NOT NULL UNIQUE,
+                collection_id INTEGER,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE SET NULL
+            );
+        "#,
+    ),
 ]];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), AppError> {

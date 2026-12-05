@@ -1,5 +1,6 @@
 use crate::parser::ComicFormat;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
 use std::fs::File;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
@@ -18,7 +19,10 @@ use crate::db::{
 };
 use crate::error::AppError;
 use crate::parser::{detect_and_parse, extract_page, is_image_file};
-use crate::types::{AddComicRequest, Collection, Comic, ComicFilter, OpenComicResponse, Tag};
+use crate::types::{
+    AddComicRequest, Collection, Comic, ComicFilter, LibraryFolder, LibraryStats,
+    OpenComicResponse, Tag, UpdateComicMetadataRequest,
+};
 use tauri::{AppHandle, Emitter, State};
 
 const MAX_IMAGE_DIMENSION: u32 = 20_000;
@@ -44,6 +48,7 @@ pub struct LibraryScanProgress {
 pub struct LibraryScanResult {
     completed: usize,
     total: usize,
+    added: usize,
     cancelled: bool,
 }
 
@@ -155,13 +160,134 @@ pub async fn refresh_library(
     result
 }
 
+#[tauri::command]
+pub async fn list_library_folders(db: State<'_, DbState>) -> Result<Vec<LibraryFolder>, AppError> {
+    crate::db::seed_library_folders_if_needed(&db)?;
+    crate::db::list_library_folders(&db)
+}
+
+#[tauri::command]
+pub async fn add_library_folder(
+    db: State<'_, DbState>,
+    path: String,
+    collection_id: Option<i64>,
+) -> Result<LibraryFolder, AppError> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err(AppError::NotFound(format!("目录不存在：{path}")));
+    }
+    let canonical = std::fs::canonicalize(&dir)?;
+    let path_str = canonical.to_string_lossy().to_string();
+    crate::db::upsert_library_folder(&db, &path_str, collection_id)
+}
+
+#[tauri::command]
+pub async fn remove_library_folder(db: State<'_, DbState>, id: i64) -> Result<(), AppError> {
+    crate::db::delete_library_folder(&db, id)
+}
+
+#[tauri::command]
+pub async fn sync_library_folders(
+    db: State<'_, DbState>,
+    cache: State<'_, CacheState>,
+    scan: State<'_, LibraryScanState>,
+) -> Result<LibraryScanResult, AppError> {
+    if scan
+        .running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Ok(LibraryScanResult {
+            completed: 0,
+            total: 0,
+            added: 0,
+            cancelled: false,
+        });
+    }
+    scan.cancelled.store(false, Ordering::Release);
+    let result = discover_and_import_watched_folders(&db, &cache, &scan).await;
+    let cancelled = scan.cancelled.load(Ordering::Acquire);
+    scan.running.store(false, Ordering::Release);
+    let imported = result?;
+    let added = imported.len();
+    Ok(LibraryScanResult {
+        completed: added,
+        total: added,
+        added,
+        cancelled,
+    })
+}
+
+async fn discover_and_import_watched_folders(
+    db: &DbState,
+    cache: &CacheState,
+    scan: &LibraryScanState,
+) -> Result<HashSet<i64>, AppError> {
+    crate::db::seed_library_folders_if_needed(db)?;
+    let folders = crate::db::list_library_folders(db)?;
+    let mut imported_ids = HashSet::new();
+
+    for folder in folders {
+        if scan.cancelled.load(Ordering::Acquire) {
+            break;
+        }
+        let root = PathBuf::from(&folder.path);
+        if !root.is_dir() {
+            continue;
+        }
+        let root_for_scan = root.clone();
+        let discovered = tauri::async_runtime::spawn_blocking(move || {
+            crate::sources::discover_books_in_path(&root_for_scan)
+        })
+        .await
+        .map_err(|e| AppError::Internal(format!("Folder discovery task failed: {e}")))?;
+
+        let Ok(candidates) = discovered else {
+            continue;
+        };
+
+        for candidate in candidates {
+            if scan.cancelled.load(Ordering::Acquire) {
+                break;
+            }
+            let candidate_path = PathBuf::from(&candidate);
+            let Ok(canonical) = std::fs::canonicalize(&candidate_path) else {
+                continue;
+            };
+            let canonical_str = canonical.to_string_lossy().to_string();
+            if comic_exists_by_path(db, &canonical_str)? {
+                continue;
+            }
+            if let Ok(comic_id) = import_comic(
+                db,
+                cache,
+                AddComicRequest {
+                    path: canonical_str,
+                    collection_id: folder.collection_id,
+                },
+            )
+            .await
+            {
+                imported_ids.insert(comic_id);
+            }
+        }
+    }
+
+    Ok(imported_ids)
+}
+
 async fn refresh_library_inner(
     app: &AppHandle,
     db: &DbState,
     cache: &CacheState,
     scan: &LibraryScanState,
 ) -> Result<LibraryScanResult, AppError> {
-    let records = list_availability_records(db)?;
+    let imported_ids = discover_and_import_watched_folders(db, cache, scan).await?;
+    let added = imported_ids.len();
+    let records: Vec<_> = list_availability_records(db)?
+        .into_iter()
+        .filter(|record| !imported_ids.contains(&record.id))
+        .collect();
     let total = records.len();
     let mut completed = 0;
     let _ = app.emit(
@@ -196,6 +322,7 @@ async fn refresh_library_inner(
     Ok(LibraryScanResult {
         completed,
         total,
+        added,
         cancelled: scan.cancelled.load(Ordering::Acquire),
     })
 }
@@ -473,6 +600,79 @@ pub async fn set_favorite(
 }
 
 #[tauri::command]
+pub async fn update_comic_metadata(
+    db: State<'_, DbState>,
+    request: UpdateComicMetadataRequest,
+) -> Result<Comic, AppError> {
+    crate::db::update_comic_metadata(
+        &db,
+        request.id,
+        &request.title,
+        request.author.as_deref(),
+        request.description.as_deref(),
+        request.is_manga,
+    )
+}
+
+#[tauri::command]
+pub async fn get_comic_collection_ids(
+    db: State<'_, DbState>,
+    comic_id: i64,
+) -> Result<Vec<i64>, AppError> {
+    crate::db::get_comic_collection_ids(&db, comic_id)
+}
+
+#[tauri::command]
+pub async fn get_library_stats(db: State<'_, DbState>) -> Result<LibraryStats, AppError> {
+    crate::db::get_library_stats(&db)
+}
+
+#[tauri::command]
+pub async fn reveal_comic_in_explorer(db: State<'_, DbState>, id: i64) -> Result<(), AppError> {
+    let comic = get_comic(&db, id)?;
+    let path = PathBuf::from(&comic.file_path);
+    if !path.exists() {
+        return Err(AppError::NotFound(format!(
+            "文件或目录不存在：{}",
+            comic.file_path
+        )));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = std::process::Command::new("explorer");
+        if path.is_dir() {
+            command.arg(&path);
+        } else {
+            command.arg(format!("/select,{}", path.display()));
+        }
+        command
+            .spawn()
+            .map_err(|e| AppError::Internal(format!("无法打开文件资源管理器：{e}")))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| AppError::Internal(format!("无法在访达中显示：{e}")))?;
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let target = if path.is_dir() {
+            path.as_path()
+        } else {
+            path.parent().unwrap_or(path.as_path())
+        };
+        std::process::Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map_err(|e| AppError::Internal(format!("无法打开文件管理器：{e}")))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn set_comics_read_state(
     db: State<'_, DbState>,
     comic_ids: Vec<i64>,
@@ -511,6 +711,9 @@ fn clear_comic_cache(cache: &CacheState, comic_id: i64) -> Result<(), AppError> 
         .map_err(AppError::Internal)?;
     cache
         .clear_prefix(&format!("thumb:{comic_id}:"))
+        .map_err(AppError::Internal)?;
+    cache
+        .clear_prefix(&format!("pthumb:{comic_id}:"))
         .map_err(AppError::Internal)?;
     Ok(())
 }

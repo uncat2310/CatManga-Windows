@@ -10,6 +10,7 @@ export const defaultSettings: AppSettings = {
   uiHideDelay: 3000,
   preloadPages: 3,
   thumbnailSize: 300,
+  autoScanInterval: 5,
 };
 
 export const settingsAtom = atom<AppSettings>(defaultSettings);

@@ -131,6 +131,7 @@ export const WebtoonViewport = forwardRef<WebtoonViewportHandle, WebtoonViewport
                 pageIndex={pageIndex}
                 fitMode={fitMode}
                 zoom={zoom}
+                webtoon
               />
             </div>
           );

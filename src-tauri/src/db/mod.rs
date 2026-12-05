@@ -9,7 +9,7 @@ pub mod models;
 use crate::error::AppError;
 #[cfg(test)]
 use crate::types::Page;
-use crate::types::{Collection, Comic, ComicFilter, Tag};
+use crate::types::{Collection, Comic, ComicFilter, LibraryFolder, LibraryStats, NamedCount, Tag};
 use models::*;
 
 pub type DbState = Arc<Mutex<Connection>>;
@@ -836,6 +836,111 @@ pub fn update_favorite(db: &DbState, comic_id: i64, favorite: bool) -> Result<()
     Ok(())
 }
 
+pub fn update_comic_metadata(
+    db: &DbState,
+    comic_id: i64,
+    title: &str,
+    author: Option<&str>,
+    description: Option<&str>,
+    is_manga: bool,
+) -> Result<Comic, AppError> {
+    let title = title.trim();
+    if title.is_empty() || title.len() > 240 {
+        return Err(AppError::Parse(
+            "Title must contain 1-240 characters".to_string(),
+        ));
+    }
+    let author = author
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(240).collect::<String>());
+    let description = description
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(4000).collect::<String>());
+
+    {
+        let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+        let updated = conn.execute(
+            "UPDATE comics
+             SET title = ?1,
+                 author = ?2,
+                 description = ?3,
+                 is_manga = ?4,
+                 updated_at = datetime('now')
+             WHERE id = ?5",
+            params![title, author, description, is_manga, comic_id],
+        )?;
+        if updated == 0 {
+            return Err(AppError::NotFound(format!("Comic {comic_id} not found")));
+        }
+    }
+    get_comic(db, comic_id)
+}
+
+pub fn get_comic_collection_ids(db: &DbState, comic_id: i64) -> Result<Vec<i64>, AppError> {
+    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let mut stmt = conn.prepare(
+        "SELECT collection_id FROM comic_collections WHERE comic_id = ?1 ORDER BY collection_id",
+    )?;
+    let rows = stmt.query_map([comic_id], |row| row.get::<_, i64>(0))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn get_library_stats(db: &DbState) -> Result<LibraryStats, AppError> {
+    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let (all, reading, unread, finished, favorite) = conn.query_row(
+        "SELECT
+            COUNT(*),
+            COALESCE(SUM(CASE WHEN last_read_at IS NOT NULL AND current_page < page_count - 1 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN last_read_at IS NULL THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN last_read_at IS NOT NULL AND page_count > 0 AND current_page >= page_count - 1 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END), 0)
+         FROM comics",
+        [],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        },
+    )?;
+
+    let mut col_stmt = conn
+        .prepare("SELECT collection_id, COUNT(*) FROM comic_collections GROUP BY collection_id")?;
+    let collections = col_stmt
+        .query_map([], |row| {
+            Ok(NamedCount {
+                id: row.get(0)?,
+                count: row.get(1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut tag_stmt = conn.prepare("SELECT tag_id, COUNT(*) FROM comic_tags GROUP BY tag_id")?;
+    let tags = tag_stmt
+        .query_map([], |row| {
+            Ok(NamedCount {
+                id: row.get(0)?,
+                count: row.get(1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(LibraryStats {
+        all,
+        reading,
+        unread,
+        finished,
+        favorite,
+        collections,
+        tags,
+    })
+}
+
 pub fn set_comics_read_state(
     db: &DbState,
     comic_ids: &[i64],
@@ -892,6 +997,129 @@ pub fn delete_comics(db: &DbState, comic_ids: &[i64]) -> Result<(), AppError> {
 
 pub fn delete_comic(db: &DbState, id: i64) -> Result<(), AppError> {
     delete_comics(db, &[id])
+}
+
+pub fn list_library_folders(db: &DbState) -> Result<Vec<LibraryFolder>, AppError> {
+    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let mut stmt = conn.prepare(
+        "SELECT id, path, collection_id, created_at FROM library_folders ORDER BY created_at DESC, id DESC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(LibraryFolder {
+            id: row.get(0)?,
+            path: row.get(1)?,
+            collection_id: row.get(2)?,
+            created_at: row.get(3)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn upsert_library_folder(
+    db: &DbState,
+    path: &str,
+    collection_id: Option<i64>,
+) -> Result<LibraryFolder, AppError> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Parse("Folder path cannot be empty".to_string()));
+    }
+    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO library_folders (path, collection_id, created_at)
+         VALUES (?1, ?2, datetime('now'))
+         ON CONFLICT(path) DO UPDATE SET collection_id = COALESCE(excluded.collection_id, library_folders.collection_id)",
+        params![trimmed, collection_id],
+    )?;
+    conn.query_row(
+        "SELECT id, path, collection_id, created_at FROM library_folders WHERE path = ?1",
+        [trimmed],
+        |row| {
+            Ok(LibraryFolder {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                collection_id: row.get(2)?,
+                created_at: row.get(3)?,
+            })
+        },
+    )
+    .map_err(AppError::from)
+}
+
+pub fn delete_library_folder(db: &DbState, id: i64) -> Result<(), AppError> {
+    let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let deleted = conn.execute("DELETE FROM library_folders WHERE id = ?1", [id])?;
+    if deleted == 0 {
+        return Err(AppError::NotFound(format!("Library folder {id} not found")));
+    }
+    Ok(())
+}
+
+pub fn seed_library_folders_if_needed(db: &DbState) -> Result<(), AppError> {
+    let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
+    let seeded: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'libraryFoldersSeeded'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if seeded.as_deref() == Some("1") {
+        return Ok(());
+    }
+
+    let existing_count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM library_folders", [], |row| row.get(0))?;
+
+    let mut candidate_parents: Vec<String> = Vec::new();
+    if existing_count == 0 {
+        let mut parent_counts: HashMap<PathBuf, usize> = HashMap::new();
+        {
+            let mut stmt = conn.prepare("SELECT file_path FROM comics")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let file_path = row?;
+                if let Some(parent) = Path::new(&file_path).parent() {
+                    if parent.parent().is_some() && parent.is_dir() {
+                        let skip_generic = parent
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .is_some_and(|name| {
+                                matches!(
+                                    name.to_ascii_lowercase().as_str(),
+                                    "desktop" | "downloads"
+                                )
+                            });
+                        if !skip_generic {
+                            *parent_counts.entry(parent.to_path_buf()).or_insert(0) += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for (parent, count) in parent_counts {
+            if count >= 2 {
+                let resolved = std::fs::canonicalize(&parent).unwrap_or(parent);
+                candidate_parents.push(resolved.to_string_lossy().to_string());
+            }
+        }
+        candidate_parents.sort();
+    }
+
+    let tx = conn.transaction()?;
+    for folder_path in candidate_parents {
+        tx.execute(
+            "INSERT OR IGNORE INTO library_folders (path, collection_id, created_at) VALUES (?1, NULL, datetime('now'))",
+            [folder_path],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES ('libraryFoldersSeeded', '1')
+         ON CONFLICT(key) DO UPDATE SET value = '1'",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn comic_exists_by_path(db: &DbState, path: &str) -> Result<bool, AppError> {
@@ -1429,5 +1657,92 @@ mod invariants {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn metadata_update_and_library_stats_reflect_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = init_db(dir.path().to_owned()).unwrap();
+        let col = create_collection(&db, "Favorites Shelf").expect("create collection");
+        let tag = create_tag(&db, "Action").expect("create tag");
+        let (first, first_pages) = parsed_comic(
+            Path::new("/tmp/test-1.cbz"),
+            "cbz",
+            ["0.jpg", "1.jpg", "2.jpg", "3.jpg", "4.jpg"].map(String::from),
+        );
+        let (second, second_pages) = parsed_comic(
+            Path::new("/tmp/test-2.cbz"),
+            "cbz",
+            ["0.jpg", "1.jpg", "2.jpg"].map(String::from),
+        );
+        let id1 = insert_comic_with_pages(&db, &first, &first_pages, Some(col.id))
+            .expect("insert comic 1");
+        let id2 =
+            insert_comic_with_pages(&db, &second, &second_pages, None).expect("insert comic 2");
+
+        add_tag_to_comics(&db, &[id1, id2], tag.id).expect("tag comics");
+        update_progress(&db, id1, 1).expect("mark reading");
+        update_favorite(&db, id1, true).expect("favorite");
+        set_comics_read_state(&db, &[id2], "finished").expect("finish comic 2");
+
+        let updated = update_comic_metadata(
+            &db,
+            id1,
+            "  Renamed Manga  ",
+            Some("  Author A  "),
+            Some("  Summary  "),
+            true,
+        )
+        .expect("update metadata");
+        assert_eq!(updated.title, "Renamed Manga");
+        assert_eq!(updated.author.as_deref(), Some("Author A"));
+        assert_eq!(updated.description.as_deref(), Some("Summary"));
+        assert!(updated.is_manga);
+        assert_eq!(
+            get_comic_collection_ids(&db, id1).expect("collection ids"),
+            vec![col.id]
+        );
+
+        let stats = get_library_stats(&db).expect("stats");
+        assert_eq!(stats.all, 2);
+        assert_eq!(stats.reading, 1);
+        assert_eq!(stats.unread, 0);
+        assert_eq!(stats.finished, 1);
+        assert_eq!(stats.favorite, 1);
+        assert_eq!(stats.collections.len(), 1);
+        assert_eq!(stats.collections[0].count, 1);
+        assert_eq!(stats.tags.len(), 1);
+        assert_eq!(stats.tags[0].count, 2);
+    }
+
+    #[test]
+    fn library_folders_crud_and_seeding_work_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = init_db(dir.path().to_owned()).unwrap();
+        let manga_root = dir.path().join("MyManga");
+        std::fs::create_dir_all(&manga_root).unwrap();
+        let book1 = manga_root.join("book-1.cbz");
+        let book2 = manga_root.join("book-2.cbz");
+        std::fs::write(&book1, b"x").unwrap();
+        std::fs::write(&book2, b"y").unwrap();
+
+        let (c1, p1) = parsed_comic(&book1, "cbz", ["0.jpg".into()]);
+        let (c2, p2) = parsed_comic(&book2, "cbz", ["0.jpg".into()]);
+        insert_comic_with_pages(&db, &c1, &p1, None).unwrap();
+        insert_comic_with_pages(&db, &c2, &p2, None).unwrap();
+
+        seed_library_folders_if_needed(&db).unwrap();
+        let seeded = list_library_folders(&db).unwrap();
+        assert_eq!(seeded.len(), 1);
+
+        // Removing the seeded folder must not be undone by subsequent seed calls.
+        delete_library_folder(&db, seeded[0].id).unwrap();
+        seed_library_folders_if_needed(&db).unwrap();
+        assert!(list_library_folders(&db).unwrap().is_empty());
+
+        let added = upsert_library_folder(&db, &manga_root.to_string_lossy(), None).unwrap();
+        assert_eq!(list_library_folders(&db).unwrap().len(), 1);
+        delete_library_folder(&db, added.id).unwrap();
+        assert!(list_library_folders(&db).unwrap().is_empty());
     }
 }

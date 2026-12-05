@@ -57,6 +57,7 @@ export interface AppSettings {
   uiHideDelay: number;
   preloadPages: number;
   thumbnailSize: number;
+  autoScanInterval: number;
 }
 
 export interface AddComicRequest {
@@ -70,9 +71,42 @@ export interface LibraryScanProgress {
 }
 
 export interface LibraryScanResult extends LibraryScanProgress {
+  added?: number;
   cancelled: boolean;
+}
+
+export interface LibraryFolder {
+  id: number;
+  path: string;
+  collectionId: number | null;
+  createdAt: string;
 }
 
 export interface OpenComicResponse {
   comic: Comic;
 }
+
+export interface UpdateComicMetadataRequest {
+  id: number;
+  title: string;
+  author: string | null;
+  description: string | null;
+  isManga: boolean;
+}
+
+export interface NamedCount {
+  id: number;
+  count: number;
+}
+
+export interface LibraryStats {
+  all: number;
+  reading: number;
+  unread: number;
+  finished: number;
+  favorite: number;
+  collections: NamedCount[];
+  tags: NamedCount[];
+}
+
+export type ShelfDensity = "compact" | "comfortable" | "large";

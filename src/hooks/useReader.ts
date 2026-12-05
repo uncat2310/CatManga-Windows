@@ -63,7 +63,7 @@ export function useReader() {
         Math.min(response.comic.currentPage, Math.max(0, response.comic.pageCount - 1))
       );
       const currentPage = currentSettings.readerMode === "double"
-        ? doubleSpreadStart(savedPage)
+        ? doubleSpreadStart(savedPage, false)
         : savedPage;
       currentPageRef.current = currentPage;
       setSession({
@@ -74,11 +74,15 @@ export function useReader() {
         fitMode: currentSettings.fitMode,
         zoom: 1,
         background: currentSettings.background,
+        spreadOffset: false,
       });
       const progressWriteId = ++progressWriteIdRef.current;
       let progressError: string | null = null;
       try {
-        await orderedProgress.set(response.comic.id, visitedThrough(currentPage, response.comic.pageCount, currentSettings.readerMode === "double"));
+        await orderedProgress.set(
+          response.comic.id,
+          visitedThrough(currentPage, response.comic.pageCount, currentSettings.readerMode === "double", false)
+        );
       } catch (err) {
         progressError = formatError(err);
       }
@@ -135,7 +139,15 @@ export function useReader() {
         settingsRef.current.preloadPages
       );
 
-      pendingProgressRef.current = { comicId: session.comic.id, page: visitedThrough(clamped, session.comic.pageCount, session.readingMode === "double") };
+      pendingProgressRef.current = {
+        comicId: session.comic.id,
+        page: visitedThrough(
+          clamped,
+          session.comic.pageCount,
+          session.readingMode === "double",
+          session.spreadOffset
+        ),
+      };
       const progressWriteId = ++progressWriteIdRef.current;
       if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
       progressTimerRef.current = setTimeout(() => {
@@ -154,41 +166,96 @@ export function useReader() {
   }, [session, setError, updateSession]);
 
   const nextPage = useCallback(() => {
-    if (session) void goToPage(nextReaderPage(session.currentPage, session.comic.pageCount, session.readingMode === "double"));
+    if (session) {
+      void goToPage(
+        nextReaderPage(
+          session.currentPage,
+          session.comic.pageCount,
+          session.readingMode === "double",
+          session.spreadOffset
+        )
+      );
+    }
   }, [session, goToPage]);
 
   const prevPage = useCallback(() => {
-    if (session) void goToPage(previousReaderPage(session.currentPage, session.readingMode === "double"));
+    if (session) {
+      void goToPage(
+        previousReaderPage(
+          session.currentPage,
+          session.readingMode === "double",
+          session.spreadOffset
+        )
+      );
+    }
   }, [session, goToPage]);
 
   const zoomIn = useCallback(() => {
     if (!session) return;
-    updateSession({ zoom: Math.min(session.zoom + 0.25, 5) });
+    updateSession({ zoom: Math.min(Number((session.zoom + 0.25).toFixed(2)), 4) });
   }, [session, updateSession]);
 
   const zoomOut = useCallback(() => {
     if (!session) return;
-    updateSession({ zoom: Math.max(session.zoom - 0.25, 0.25) });
+    updateSession({ zoom: Math.max(Number((session.zoom - 0.25).toFixed(2)), 0.5) });
   }, [session, updateSession]);
 
   const resetZoom = useCallback(() => {
     updateSession({ zoom: 1 });
   }, [updateSession]);
 
+  const setZoom = useCallback((zoom: number) => {
+    updateSession({ zoom: Math.max(0.5, Math.min(4, Number(zoom.toFixed(2)))) });
+  }, [updateSession]);
+
   const setFitMode = useCallback((fitMode: NonNullable<typeof session>["fitMode"]) => {
     updateSession({ fitMode, zoom: 1 });
   }, [updateSession]);
+
+  const cycleFitMode = useCallback(() => {
+    if (!session) return;
+    const modes: Array<NonNullable<typeof session>["fitMode"]> = [
+      "fitPage",
+      "fitWidth",
+      "fitHeight",
+      "original",
+    ];
+    const idx = modes.indexOf(session.fitMode);
+    updateSession({ fitMode: modes[(idx + 1) % modes.length], zoom: 1 });
+  }, [session, updateSession]);
+
+  const cycleBackground = useCallback(() => {
+    if (!session) return;
+    const backgrounds: Array<NonNullable<typeof session>["background"]> = ["black", "dark", "white"];
+    const idx = backgrounds.indexOf(session.background);
+    updateSession({ background: backgrounds[(idx + 1) % backgrounds.length] });
+  }, [session, updateSession]);
 
   const toggleReadingMode = useCallback(() => {
     if (!session) return;
     const modes: Array<NonNullable<typeof session>["readingMode"]> = ["single", "double", "webtoon"];
     const idx = modes.indexOf(session.readingMode);
-    updateSession({ readingMode: modes[(idx + 1) % modes.length] });
+    const nextMode = modes[(idx + 1) % modes.length];
+    const nextPageIndex =
+      nextMode === "double" ? doubleSpreadStart(session.currentPage, session.spreadOffset) : session.currentPage;
+    currentPageRef.current = nextPageIndex;
+    updateSession({ readingMode: nextMode, currentPage: nextPageIndex, zoom: 1 });
   }, [session, updateSession]);
 
   const toggleDirection = useCallback(() => {
     if (!session) return;
     updateSession({ direction: session.direction === "ltr" ? "rtl" : "ltr" });
+  }, [session, updateSession]);
+
+  const toggleSpreadOffset = useCallback(() => {
+    if (!session) return;
+    const nextOffset = !session.spreadOffset;
+    const aligned =
+      session.readingMode === "double"
+        ? doubleSpreadStart(session.currentPage, nextOffset)
+        : session.currentPage;
+    currentPageRef.current = aligned;
+    updateSession({ spreadOffset: nextOffset, currentPage: aligned });
   }, [session, updateSession]);
 
   const resetHideTimer = useCallback(() => {
@@ -224,9 +291,13 @@ export function useReader() {
     zoomIn,
     zoomOut,
     resetZoom,
+    setZoom,
     setFitMode,
+    cycleFitMode,
+    cycleBackground,
     toggleReadingMode,
     toggleDirection,
+    toggleSpreadOffset,
     updateSession,
     resetHideTimer,
   };
@@ -256,4 +327,3 @@ async function preloadPages(
       })
   );
 }
-

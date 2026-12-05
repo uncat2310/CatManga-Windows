@@ -199,4 +199,23 @@ describe("useReader", () => {
     act(() => result.current.prevPage());
     expect(result.current.session?.currentPage).toBe(0);
   });
+
+  it("supports double-page spread offset, fit mode cycling, and background cycling", async () => {
+    mocks.getComic.mockResolvedValue({ comic: { ...comic(1), pageCount: 6 } });
+    const { Wrapper } = wrapper({ readerMode: "double", fitMode: "fitPage", background: "black" });
+    const { result } = renderHook(() => useReader(), { wrapper: Wrapper });
+    await act(async () => result.current.openComic(1));
+
+    act(() => result.current.toggleSpreadOffset());
+    expect(result.current.session?.spreadOffset).toBe(true);
+    expect(result.current.session?.currentPage).toBe(0);
+    act(() => result.current.nextPage());
+    expect(result.current.session?.currentPage).toBe(2);
+
+    act(() => result.current.cycleFitMode());
+    expect(result.current.session?.fitMode).toBe("fitWidth");
+
+    act(() => result.current.cycleBackground());
+    expect(result.current.session?.background).toBe("dark");
+  });
 });

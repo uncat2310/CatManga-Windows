@@ -24,18 +24,20 @@ describe("generated reader properties",()=>{
  it("partitions all pages and reaches finished even on odd-length double spreads",()=>{
   for(let n=1;n<=240;n++){
    for(const double of [false,true]){
-    let a=0, end=-1, iterations=0;
-    while(++iterations<=n){
-     const r=visitedThrough(a,n,double);
-     if(r<end+1||r>=n||a!==end+1)throw Error("counterexample: "+[n,double,a,r,end]);
-     if(double && doubleSpreadStart(r)!==a)throw Error("resume anchor mismatch");
-     const next=nextReaderPage(a,n,double);
-     end=r;
-     if(next===a)break;
-     if(next!==r+1||previousReaderPage(next,double)!==a)throw Error("adjacency violated");
-     a=next;
+    for(const offset of double ? [false,true] : [false]){
+     let a=0, end=-1, iterations=0;
+     while(++iterations<=n){
+      const r=visitedThrough(a,n,double,offset);
+      if(r<end+1||r>=n||a!==end+1)throw Error("counterexample: "+[n,double,offset,a,r,end]);
+      if(double && doubleSpreadStart(r,offset)!==a)throw Error("resume anchor mismatch");
+      const next=nextReaderPage(a,n,double,offset);
+      end=r;
+      if(next===a)break;
+      if(next!==r+1||previousReaderPage(next,double,offset)!==a)throw Error("adjacency violated");
+      a=next;
+     }
+     expect(end).toBe(n-1);
     }
-    expect(end).toBe(n-1);
    }
   }
  });

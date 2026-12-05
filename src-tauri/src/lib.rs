@@ -34,7 +34,9 @@ pub fn run() {
             };
             std::fs::create_dir_all(&app_dir)?;
 
-            // Point pdfium-render to the bundled library.
+            // Point pdfium-render to the bundled library, or extract the embedded Windows DLL.
+            #[cfg(target_os = "windows")]
+            let mut pdfium_configured = false;
             if let Ok(resource_dir) = app.path().resource_dir() {
                 #[cfg(target_os = "macos")]
                 let pdfium_path = resource_dir.join("macos").join("libpdfium.dylib");
@@ -44,6 +46,16 @@ pub fn run() {
                 let pdfium_path = resource_dir.join("linux").join("libpdfium.so");
                 if pdfium_path.exists() {
                     std::env::set_var("PDFIUM_LIBRARY_PATH", pdfium_path);
+                    #[cfg(target_os = "windows")]
+                    {
+                        pdfium_configured = true;
+                    }
+                }
+            }
+            #[cfg(target_os = "windows")]
+            if !pdfium_configured {
+                if let Ok(extracted) = parser::pdf::ensure_embedded_pdfium(&app_dir) {
+                    std::env::set_var("PDFIUM_LIBRARY_PATH", extracted);
                 }
             }
 
@@ -77,6 +89,10 @@ pub fn run() {
             library::list_comics,
             library::refresh_library,
             library::cancel_library_refresh,
+            library::list_library_folders,
+            library::add_library_folder,
+            library::remove_library_folder,
+            library::sync_library_folders,
             library::list_collections,
             library::create_collection,
             library::rename_collection,
@@ -92,11 +108,16 @@ pub fn run() {
             library::get_comic_command,
             library::update_reading_progress,
             library::set_favorite,
+            library::update_comic_metadata,
+            library::get_comic_collection_ids,
+            library::get_library_stats,
+            library::reveal_comic_in_explorer,
             library::set_comics_read_state,
             library::remove_comics,
             library::remove_comic,
             reader::get_page_image,
             reader::get_thumbnail,
+            reader::get_page_thumbnail,
             settings::get_settings,
             settings::save_settings,
             settings::backup_library,

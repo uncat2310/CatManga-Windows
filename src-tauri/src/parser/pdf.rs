@@ -1,3 +1,7 @@
+#[cfg(target_os = "windows")]
+use std::collections::hash_map::DefaultHasher;
+#[cfg(target_os = "windows")]
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use image::DynamicImage;
@@ -6,6 +10,48 @@ use pdfium_render::prelude::*;
 use crate::db::models::{NewComic, NewPage};
 use crate::error::AppError;
 use crate::parser::ComicParser;
+
+#[cfg(target_os = "windows")]
+const EMBEDDED_PDFIUM_DLL: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/resources/windows/pdfium.dll"
+));
+
+#[cfg(target_os = "windows")]
+pub fn ensure_embedded_pdfium(base_dir: &Path) -> Result<PathBuf, AppError> {
+    let mut hasher = DefaultHasher::new();
+    EMBEDDED_PDFIUM_DLL.hash(&mut hasher);
+    let runtime_dir = base_dir.join("runtime");
+    let target = runtime_dir.join(format!(
+        "pdfium-{}-{:016x}.dll",
+        EMBEDDED_PDFIUM_DLL.len(),
+        hasher.finish()
+    ));
+
+    if target.is_file()
+        && std::fs::metadata(&target)
+            .map(|m| m.len() as usize == EMBEDDED_PDFIUM_DLL.len())
+            .unwrap_or(false)
+    {
+        return Ok(target);
+    }
+
+    std::fs::create_dir_all(&runtime_dir)?;
+    let tmp = runtime_dir.join(format!("pdfium-{}.tmp", std::process::id()));
+    std::fs::write(&tmp, EMBEDDED_PDFIUM_DLL)?;
+    if let Err(err) = std::fs::rename(&tmp, &target) {
+        let _ = std::fs::remove_file(&tmp);
+        if target.is_file()
+            && std::fs::metadata(&target)
+                .map(|m| m.len() as usize == EMBEDDED_PDFIUM_DLL.len())
+                .unwrap_or(false)
+        {
+            return Ok(target);
+        }
+        return Err(err.into());
+    }
+    Ok(target)
+}
 
 fn init_pdfium() -> Result<Pdfium, AppError> {
     if let Some(lib_path) = bundled_pdfium_path() {
@@ -45,6 +91,11 @@ fn bundled_pdfium_path() -> Option<PathBuf> {
         .join("resources")
         .join("linux")
         .join("libpdfium.so");
+
+    #[cfg(target_os = "windows")]
+    if let Ok(extracted) = ensure_embedded_pdfium(&std::env::temp_dir().join("CatManga")) {
+        return Some(extracted);
+    }
 
     development_path.exists().then_some(development_path)
 }
@@ -104,4 +155,33 @@ pub fn render_page(path: &Path, page_path: &str) -> Result<DynamicImage, AppErro
         .render_with_config(&render_config)
         .map_err(|e| AppError::Parse(format!("PDF render error: {}", e)))?;
     Ok(bitmap.as_image())
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_pdfium_extracts_and_renders_demo_pdf() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let dll = ensure_embedded_pdfium(temp.path()).expect("extract embedded pdfium");
+        assert!(dll.is_file());
+        // Second call should reuse the cached DLL cleanly.
+        let dll_again = ensure_embedded_pdfium(temp.path()).expect("reuse extracted pdfium");
+        assert_eq!(dll, dll_again);
+
+        let demo_pdf = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root")
+            .join("UI-QA")
+            .join("Demo PDF.pdf");
+        if demo_pdf.is_file() {
+            std::env::set_var("PDFIUM_LIBRARY_PATH", &dll);
+            let (comic, pages) = PdfParser::parse(&demo_pdf).expect("parse Demo PDF.pdf");
+            assert!(!pages.is_empty());
+            assert_eq!(comic.page_count as usize, pages.len());
+            let img = render_page(&demo_pdf, &pages[0].path).expect("render page 0");
+            assert!(img.width() > 0 && img.height() > 0);
+        }
+    }
 }

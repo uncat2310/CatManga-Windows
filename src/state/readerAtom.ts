@@ -9,6 +9,7 @@ export interface ReaderSession {
   fitMode: "fitPage" | "fitWidth" | "fitHeight" | "original";
   zoom: number;
   background: "black" | "dark" | "white";
+  spreadOffset: boolean;
 }
 
 export const readerSessionAtom = atom<ReaderSession | null>(null);

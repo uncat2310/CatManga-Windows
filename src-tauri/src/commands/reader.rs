@@ -10,6 +10,7 @@ use crate::parser::{extract_page, ComicFormat};
 enum Render {
     Page(i64),
     Thumb(u32),
+    PageThumb(i64, u32),
 }
 
 #[tauri::command]
@@ -44,18 +45,52 @@ pub async fn get_thumbnail(
     .await
 }
 
+#[tauri::command]
+pub async fn get_page_thumbnail(
+    db: State<'_, DbState>,
+    cache: State<'_, CacheState>,
+    comic_id: i64,
+    page_index: i64,
+    thumbnail_size: u32,
+) -> Result<String, AppError> {
+    if page_index < 0 {
+        return Err(AppError::InvalidPage(format!(
+            "page {} out of range",
+            page_index
+        )));
+    }
+    load_image(
+        &db,
+        &cache,
+        comic_id,
+        Render::PageThumb(page_index, thumbnail_size.clamp(96, 512)),
+    )
+    .await
+}
+
 async fn load_image(
     db: &DbState,
     cache: &CacheState,
     id: i64,
     render: Render,
 ) -> Result<String, AppError> {
-    let (kind, index, arg) = match render {
-        Render::Page(i) => ("page", i, i),
-        Render::Thumb(size) => ("thumb", 0, i64::from(size)),
+    let (key, url, index) = match render {
+        Render::Page(i) => (
+            format!("page:{id}:{i}"),
+            format!("manga://page/{id}/{i}"),
+            i,
+        ),
+        Render::Thumb(size) => (
+            format!("thumb:{id}:{size}"),
+            format!("manga://thumb/{id}/{size}"),
+            0,
+        ),
+        Render::PageThumb(i, size) => (
+            format!("pthumb:{id}:{i}:{size}"),
+            format!("manga://pthumb/{id}/{i}/{size}"),
+            i,
+        ),
     };
-    let key = format!("{kind}:{id}:{arg}");
-    let url = format!("manga://{kind}/{id}/{arg}");
     let cached = || {
         cache
             .get(&key)
@@ -90,7 +125,7 @@ async fn load_image(
                 let mime_type = infer_mime(&bytes);
                 (bytes, mime_type)
             }
-            Render::Thumb(size) => (
+            Render::Thumb(size) | Render::PageThumb(_, size) => (
                 crate::commands::library::thumbnail_from_file(
                     format,
                     accessed.path(),
