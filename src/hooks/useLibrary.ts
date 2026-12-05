@@ -362,8 +362,6 @@ export function useLibrary() {
     filter,
     setFilter,
     refresh,
-    syncWatchedFolders,
-    refreshStats,
     cancelRefresh,
     importPaths,
     addFiles,

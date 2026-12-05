@@ -205,7 +205,7 @@ export function CollectionSidebar({
     <aside className="cat-sidebar flex shrink-0 flex-col gap-1 overflow-y-auto">
       <div className="mb-4 flex items-center gap-2.5 px-2 pt-0.5">
         <img
-          className="cat-brand-mark h-8 w-8 shrink-0 rounded-lg"
+          className="h-8 w-8 shrink-0 rounded-lg"
           src={catMangaLogo}
           alt=""
           width={32}

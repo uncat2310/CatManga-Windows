@@ -24,9 +24,8 @@ pub fn handle_manga_request(request: Request<Vec<u8>>, cache: CacheState) -> Res
         return plain_response(404, b"Not found".to_vec());
     };
 
-    let image = match cache.get(&cache_key) {
-        Ok(image) => image,
-        Err(_) => return plain_response(500, b"Image cache unavailable".to_vec()),
+    let Ok(image) = cache.get(&cache_key) else {
+        return plain_response(500, b"Image cache unavailable".to_vec());
     };
 
     if let Some(img) = image {

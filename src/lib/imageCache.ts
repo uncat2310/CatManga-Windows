@@ -24,6 +24,15 @@ function touch<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
   }
 }
 
+function evictByPrefix(map: Map<string, string>, prefix: string) {
+  for (const [key, url] of [...map.entries()]) {
+    if (key.startsWith(prefix)) {
+      map.delete(key);
+      decodedImages.delete(url);
+    }
+  }
+}
+
 export function getCachedPageUrl(comicId: number, pageIndex: number): string | null {
   const key = pageKey(comicId, pageIndex);
   const url = pageUrlCache.get(key);
@@ -68,34 +77,12 @@ export function warmImageDecode(url: string) {
 }
 
 export function releaseComicPageCache(comicId: number) {
-  const prefix = `${comicId}:`;
-  for (const [key, url] of [...pageUrlCache.entries()]) {
-    if (key.startsWith(prefix)) {
-      pageUrlCache.delete(key);
-      decodedImages.delete(url);
-    }
-  }
+  evictByPrefix(pageUrlCache, `${comicId}:`);
   decodedImages.clear();
 }
 
 export function invalidateComicImageCache(comicId: number) {
   const prefix = `${comicId}:`;
-  for (const [key, url] of [...pageUrlCache.entries()]) {
-    if (key.startsWith(prefix)) {
-      pageUrlCache.delete(key);
-      decodedImages.delete(url);
-    }
-  }
-  for (const [key, url] of [...thumbUrlCache.entries()]) {
-    if (key.startsWith(prefix)) {
-      thumbUrlCache.delete(key);
-      decodedImages.delete(url);
-    }
-  }
-}
-
-export function clearAllImageCaches() {
-  pageUrlCache.clear();
-  thumbUrlCache.clear();
-  decodedImages.clear();
+  evictByPrefix(pageUrlCache, prefix);
+  evictByPrefix(thumbUrlCache, prefix);
 }

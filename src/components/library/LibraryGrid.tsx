@@ -105,7 +105,7 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
     };
   }, []);
 
-  useEffect(() => loadCollections(), [loadCollections, selectMode]);
+  useEffect(() => loadCollections(), [loadCollections]);
 
   useEffect(() => {
     const visibleIds = new Set(comics.map((comic) => comic.id));
@@ -325,7 +325,7 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
         onTaxonomyChange={handleTaxonomyChange}
       />
 
-      <div className="cat-shelf app-surface flex min-w-0 flex-1 flex-col">
+      <div className="cat-shelf flex min-w-0 flex-1 flex-col">
         <header className="cat-shelf-header">
           <label className="header-search">
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />

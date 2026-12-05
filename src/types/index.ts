@@ -30,15 +30,6 @@ export interface Tag {
   createdAt: string;
 }
 
-export interface Page {
-  id: number;
-  comicId: number;
-  index: number;
-  path: string;
-  width: number | null;
-  height: number | null;
-}
-
 export interface ComicFilter {
   query?: string;
   collectionId?: number;

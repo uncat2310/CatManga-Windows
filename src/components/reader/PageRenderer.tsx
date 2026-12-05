@@ -173,7 +173,6 @@ export function PageRenderer({
   return (
     <img
       ref={imgRef}
-      data-glisse-backdrop=""
       crossOrigin="anonymous"
       src={src}
       alt={`第 ${pageIndex + 1} 页`}

@@ -311,7 +311,6 @@ export function useReader() {
     toggleReadingMode,
     toggleDirection,
     toggleSpreadOffset,
-    updateSession,
     resetHideTimer,
   };
 }

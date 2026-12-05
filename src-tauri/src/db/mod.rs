@@ -344,7 +344,42 @@ pub fn refresh_comic_content(
     tx.execute("DELETE FROM pages WHERE comic_id = ?1", [comic_id])?;
     put_pages(&tx, comic_id, pages)?;
     tx.execute("DELETE FROM comic_tags WHERE comic_id = ?1", [comic_id])?;
-    for tag_name in &tag_names {
+    attach_tag_names(&tx, comic_id, &tag_names)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn collection_from_row(row: &rusqlite::Row) -> rusqlite::Result<Collection> {
+    Ok(Collection {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        created_at: row.get(2)?,
+    })
+}
+
+fn tag_from_row(row: &rusqlite::Row) -> rusqlite::Result<Tag> {
+    Ok(Tag {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        created_at: row.get(2)?,
+    })
+}
+
+fn library_folder_from_row(row: &rusqlite::Row) -> rusqlite::Result<LibraryFolder> {
+    Ok(LibraryFolder {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        collection_id: row.get(2)?,
+        created_at: row.get(3)?,
+    })
+}
+
+fn attach_tag_names(
+    tx: &rusqlite::Transaction<'_>,
+    comic_id: i64,
+    tag_names: &[String],
+) -> Result<(), AppError> {
+    for tag_name in tag_names {
         let tag_name = tag_name.trim();
         if tag_name.is_empty() || tag_name.len() > 120 {
             continue;
@@ -362,7 +397,23 @@ pub fn refresh_comic_content(
             params![comic_id, tag_id],
         )?;
     }
-    tx.commit()?;
+    Ok(())
+}
+
+fn ensure_row_exists(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    id: i64,
+    label: &str,
+) -> Result<(), AppError> {
+    let exists: bool = tx.query_row(
+        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"),
+        [id],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Err(AppError::NotFound(format!("{label} {id} not found")));
+    }
     Ok(())
 }
 
@@ -370,13 +421,7 @@ pub fn list_collections(db: &DbState) -> Result<Vec<Collection>, AppError> {
     let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let mut stmt = conn
         .prepare("SELECT id, name, created_at FROM collections ORDER BY name COLLATE NOCASE ASC")?;
-    let rows = stmt.query_map([], |row| {
-        Ok(Collection {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            created_at: row.get(2)?,
-        })
-    })?;
+    let rows = stmt.query_map([], collection_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
@@ -403,13 +448,7 @@ pub fn create_collection(db: &DbState, name: &str) -> Result<Collection, AppErro
     conn.query_row(
         "SELECT id, name, created_at FROM collections WHERE id = ?1",
         [id],
-        |row| {
-            Ok(Collection {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                created_at: row.get(2)?,
-            })
-        },
+        collection_from_row,
     )
     .map_err(AppError::from)
 }
@@ -449,30 +488,14 @@ pub fn move_comics_to_collection(
     let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let tx = conn.transaction()?;
     if let Some(collection_id) = collection_id {
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM collections WHERE id = ?1)",
-            [collection_id],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            return Err(AppError::NotFound(format!(
-                "Collection {collection_id} not found"
-            )));
-        }
+        ensure_row_exists(&tx, "collections", collection_id, "Collection")?;
     }
     for comic_id in comic_ids
         .iter()
         .copied()
         .collect::<std::collections::BTreeSet<_>>()
     {
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM comics WHERE id = ?1)",
-            [comic_id],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            return Err(AppError::NotFound(format!("Comic {comic_id} not found")));
-        }
+        ensure_row_exists(&tx, "comics", comic_id, "Comic")?;
         tx.execute(
             "DELETE FROM comic_collections WHERE comic_id = ?1",
             [comic_id],
@@ -602,24 +625,7 @@ pub fn insert_comic_with_pages(
         )?;
     }
 
-    for tag_name in &comic.tags {
-        let tag_name = tag_name.trim();
-        if tag_name.is_empty() || tag_name.len() > 120 {
-            continue;
-        }
-        tx.execute(
-            "INSERT OR IGNORE INTO tags (name, created_at) VALUES (?1, datetime('now'))",
-            [tag_name],
-        )?;
-        let tag_id: i64 =
-            tx.query_row("SELECT id FROM tags WHERE name = ?1", [tag_name], |row| {
-                row.get(0)
-            })?;
-        tx.execute(
-            "INSERT OR IGNORE INTO comic_tags (comic_id, tag_id) VALUES (?1, ?2)",
-            params![comic_id, tag_id],
-        )?;
-    }
+    attach_tag_names(&tx, comic_id, &comic.tags)?;
 
     tx.commit()?;
     Ok(comic_id)
@@ -629,13 +635,7 @@ pub fn list_tags(db: &DbState) -> Result<Vec<Tag>, AppError> {
     let conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let mut stmt =
         conn.prepare("SELECT id, name, created_at FROM tags ORDER BY name COLLATE NOCASE")?;
-    let rows = stmt.query_map([], |row| {
-        Ok(Tag {
-            id: row.get(0)?,
-            name: row.get(1)?,
-            created_at: row.get(2)?,
-        })
-    })?;
+    let rows = stmt.query_map([], tag_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
@@ -663,13 +663,7 @@ pub fn create_tag(db: &DbState, name: &str) -> Result<Tag, AppError> {
     conn.query_row(
         "SELECT id, name, created_at FROM tags WHERE id = ?1",
         [id],
-        |row| {
-            Ok(Tag {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                created_at: row.get(2)?,
-            })
-        },
+        tag_from_row,
     )
     .map_err(AppError::from)
 }
@@ -710,28 +704,14 @@ pub fn delete_tag(db: &DbState, id: i64) -> Result<(), AppError> {
 pub fn set_comic_tags(db: &DbState, comic_id: i64, tag_ids: &[i64]) -> Result<(), AppError> {
     let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let tx = conn.transaction()?;
-    let exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM comics WHERE id = ?1)",
-        [comic_id],
-        |row| row.get(0),
-    )?;
-    if !exists {
-        return Err(AppError::NotFound(format!("Comic {comic_id} not found")));
-    }
+    ensure_row_exists(&tx, "comics", comic_id, "Comic")?;
     tx.execute("DELETE FROM comic_tags WHERE comic_id = ?1", [comic_id])?;
     for tag_id in tag_ids
         .iter()
         .copied()
         .collect::<std::collections::BTreeSet<_>>()
     {
-        let tag_exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tags WHERE id = ?1)",
-            [tag_id],
-            |row| row.get(0),
-        )?;
-        if !tag_exists {
-            return Err(AppError::NotFound(format!("Tag {tag_id} not found")));
-        }
+        ensure_row_exists(&tx, "tags", tag_id, "Tag")?;
         tx.execute(
             "INSERT INTO comic_tags (comic_id, tag_id) VALUES (?1, ?2)",
             params![comic_id, tag_id],
@@ -741,37 +721,34 @@ pub fn set_comic_tags(db: &DbState, comic_id: i64, tag_ids: &[i64]) -> Result<()
     Ok(())
 }
 
-pub fn add_tag_to_comics(db: &DbState, comic_ids: &[i64], tag_id: i64) -> Result<(), AppError> {
+fn update_tag_on_comics(
+    db: &DbState,
+    comic_ids: &[i64],
+    tag_id: i64,
+    add: bool,
+) -> Result<(), AppError> {
     let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
     let tx = conn.transaction()?;
-    let tag_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tags WHERE id = ?1)",
-        [tag_id],
-        |row| row.get(0),
-    )?;
-    if !tag_exists {
-        return Err(AppError::NotFound(format!("Tag {tag_id} not found")));
-    }
+    ensure_row_exists(&tx, "tags", tag_id, "Tag")?;
+    let sql = if add {
+        "INSERT OR IGNORE INTO comic_tags (comic_id, tag_id) VALUES (?1, ?2)"
+    } else {
+        "DELETE FROM comic_tags WHERE comic_id = ?1 AND tag_id = ?2"
+    };
     for comic_id in comic_ids
         .iter()
         .copied()
         .collect::<std::collections::BTreeSet<_>>()
     {
-        let comic_exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM comics WHERE id = ?1)",
-            [comic_id],
-            |row| row.get(0),
-        )?;
-        if !comic_exists {
-            return Err(AppError::NotFound(format!("Comic {comic_id} not found")));
-        }
-        tx.execute(
-            "INSERT OR IGNORE INTO comic_tags (comic_id, tag_id) VALUES (?1, ?2)",
-            params![comic_id, tag_id],
-        )?;
+        ensure_row_exists(&tx, "comics", comic_id, "Comic")?;
+        tx.execute(sql, params![comic_id, tag_id])?;
     }
     tx.commit()?;
     Ok(())
+}
+
+pub fn add_tag_to_comics(db: &DbState, comic_ids: &[i64], tag_id: i64) -> Result<(), AppError> {
+    update_tag_on_comics(db, comic_ids, tag_id, true)
 }
 
 pub fn remove_tag_from_comics(
@@ -779,36 +756,7 @@ pub fn remove_tag_from_comics(
     comic_ids: &[i64],
     tag_id: i64,
 ) -> Result<(), AppError> {
-    let mut conn = db.lock().map_err(|e| AppError::Internal(e.to_string()))?;
-    let tx = conn.transaction()?;
-    let tag_exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tags WHERE id = ?1)",
-        [tag_id],
-        |row| row.get(0),
-    )?;
-    if !tag_exists {
-        return Err(AppError::NotFound(format!("Tag {tag_id} not found")));
-    }
-    for comic_id in comic_ids
-        .iter()
-        .copied()
-        .collect::<std::collections::BTreeSet<_>>()
-    {
-        let comic_exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM comics WHERE id = ?1)",
-            [comic_id],
-            |row| row.get(0),
-        )?;
-        if !comic_exists {
-            return Err(AppError::NotFound(format!("Comic {comic_id} not found")));
-        }
-        tx.execute(
-            "DELETE FROM comic_tags WHERE comic_id = ?1 AND tag_id = ?2",
-            params![comic_id, tag_id],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
+    update_tag_on_comics(db, comic_ids, tag_id, false)
 }
 
 pub fn update_progress(db: &DbState, comic_id: i64, current_page: i64) -> Result<(), AppError> {
@@ -1007,14 +955,7 @@ pub fn list_library_folders(db: &DbState) -> Result<Vec<LibraryFolder>, AppError
     let mut stmt = conn.prepare(
         "SELECT id, path, collection_id, created_at FROM library_folders ORDER BY created_at DESC, id DESC",
     )?;
-    let rows = stmt.query_map([], |row| {
-        Ok(LibraryFolder {
-            id: row.get(0)?,
-            path: row.get(1)?,
-            collection_id: row.get(2)?,
-            created_at: row.get(3)?,
-        })
-    })?;
+    let rows = stmt.query_map([], library_folder_from_row)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
@@ -1037,14 +978,7 @@ pub fn upsert_library_folder(
     conn.query_row(
         "SELECT id, path, collection_id, created_at FROM library_folders WHERE path = ?1",
         [trimmed],
-        |row| {
-            Ok(LibraryFolder {
-                id: row.get(0)?,
-                path: row.get(1)?,
-                collection_id: row.get(2)?,
-                created_at: row.get(3)?,
-            })
-        },
+        library_folder_from_row,
     )
     .map_err(AppError::from)
 }
