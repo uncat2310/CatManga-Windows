@@ -248,6 +248,14 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
     await runSelectedAction(() => removeComics([...selectedIds]));
   }, [moving, runSelectedAction, selectedIds]);
 
+  const handleCardActivate = useCallback(
+    (id: number) => {
+      if (selectMode) toggleSelected(id);
+      else onOpenComic(id);
+    },
+    [onOpenComic, selectMode, toggleSelected]
+  );
+
   const handleOpenContextMenu = useCallback((comic: Comic, x: number, y: number) => {
     setContextMenu({ comic, x, y });
   }, []);
@@ -615,7 +623,7 @@ export function LibraryGrid({ onOpenComic, onOpenSettings }: LibraryGridProps) {
                   selectMode={selectMode}
                   selected={selectedIds.has(comic.id)}
                   onToggleSelect={toggleSelected}
-                  onClick={() => (selectMode ? toggleSelected(comic.id) : onOpenComic(comic.id))}
+                  onClick={handleCardActivate}
                   onToggleFavorite={toggleFavorite}
                   onRemove={remove}
                   onOpenMenu={handleOpenContextMenu}

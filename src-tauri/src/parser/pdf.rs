@@ -3,6 +3,8 @@ use std::collections::hash_map::DefaultHasher;
 #[cfg(target_os = "windows")]
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use std::sync::OnceLock;
 
 use image::DynamicImage;
 use pdfium_render::prelude::*;
@@ -12,20 +14,28 @@ use crate::error::AppError;
 use crate::parser::ComicParser;
 
 #[cfg(target_os = "windows")]
-const EMBEDDED_PDFIUM_DLL: &[u8] = include_bytes!(concat!(
+static EMBEDDED_PDFIUM_DLL: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/resources/windows/pdfium.dll"
 ));
 
 #[cfg(target_os = "windows")]
+fn embedded_pdfium_hash() -> u64 {
+    static HASH: OnceLock<u64> = OnceLock::new();
+    *HASH.get_or_init(|| {
+        let mut hasher = DefaultHasher::new();
+        EMBEDDED_PDFIUM_DLL.hash(&mut hasher);
+        hasher.finish()
+    })
+}
+
+#[cfg(target_os = "windows")]
 pub fn ensure_embedded_pdfium(base_dir: &Path) -> Result<PathBuf, AppError> {
-    let mut hasher = DefaultHasher::new();
-    EMBEDDED_PDFIUM_DLL.hash(&mut hasher);
     let runtime_dir = base_dir.join("runtime");
     let target = runtime_dir.join(format!(
         "pdfium-{}-{:016x}.dll",
         EMBEDDED_PDFIUM_DLL.len(),
-        hasher.finish()
+        embedded_pdfium_hash()
     ));
 
     if target.is_file()

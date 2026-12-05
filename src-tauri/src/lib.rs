@@ -64,9 +64,10 @@ pub fn run() {
                 window_icon::sync(hwnd.0);
             }
 
+            let thumb_cache_dir = app_dir.join("cache").join("thumbs");
             let db = init_db(app_dir)?;
             app.manage(db.clone());
-            app.manage(CacheState::default());
+            app.manage(CacheState::with_disk_thumb_dir(thumb_cache_dir));
             app.manage(library::LibraryScanState::default());
 
             Ok(())

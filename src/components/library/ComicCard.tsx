@@ -1,21 +1,22 @@
 import { AlertTriangle, BookOpen, Heart, MoreHorizontal, Trash2 } from "lucide-react";
 import type { Comic } from "../../types";
 import { getThumbnail } from "../../services/reader";
-import { useEffect, useRef, useState } from "react";
+import { getCachedThumbUrl } from "../../lib/imageCache";
+import { memo, useEffect, useRef, useState } from "react";
 
 interface ComicCardProps {
   comic: Comic;
   thumbnailSize: number;
   selectMode?: boolean;
   selected?: boolean;
-  onClick: () => void;
+  onClick: (id: number) => void;
   onToggleSelect?: (id: number) => void;
   onToggleFavorite: (id: number, favorite: boolean) => void;
   onRemove: (id: number) => void;
   onOpenMenu?: (comic: Comic, x: number, y: number) => void;
 }
 
-export function ComicCard({
+export const ComicCard = memo(function ComicCard({
   comic,
   thumbnailSize,
   selectMode = false,
@@ -26,9 +27,12 @@ export function ComicCard({
   onRemove,
   onOpenMenu,
 }: ComicCardProps) {
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [coverStatus, setCoverStatus] = useState<"loading" | "ready" | "empty">("loading");
-  const [shouldLoadCover, setShouldLoadCover] = useState(false);
+  const initialCover = getCachedThumbUrl(comic.id, thumbnailSize);
+  const [coverUrl, setCoverUrl] = useState<string | null>(initialCover);
+  const [coverStatus, setCoverStatus] = useState<"loading" | "ready" | "empty">(
+    initialCover ? "ready" : "loading"
+  );
+  const [shouldLoadCover, setShouldLoadCover] = useState(Boolean(initialCover));
   const coverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -49,6 +53,12 @@ export function ComicCard({
 
   useEffect(() => {
     if (!shouldLoadCover) return;
+    const cached = getCachedThumbUrl(comic.id, thumbnailSize);
+    if (cached) {
+      setCoverUrl(cached);
+      setCoverStatus("ready");
+      return;
+    }
     let cancelled = false;
     setCoverStatus("loading");
     getThumbnail(comic.id, thumbnailSize)
@@ -113,7 +123,7 @@ export function ComicCard({
         className={`flex min-w-0 flex-col gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl ${
           comic.isAvailable ? "" : "opacity-70"
         }`}
-        onClick={comic.isAvailable || selectMode ? onClick : undefined}
+        onClick={comic.isAvailable || selectMode ? () => onClick(comic.id) : undefined}
         aria-label={comic.isAvailable ? `打开 ${comic.title}` : `${comic.title} 不可用`}
         aria-disabled={!comic.isAvailable}
       >
@@ -241,4 +251,4 @@ export function ComicCard({
       )}
     </div>
   );
-}
+});

@@ -5,6 +5,7 @@ import { useAtom } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { getComic, updateReadingProgress } from "../services/library";
 import { getPageImage } from "../services/reader";
+import { warmImageDecode } from "../lib/imageCache";
 import { readerErrorAtom, readerLoadingAtom, readerSessionAtom, readerUiVisibleAtom } from "../state/readerAtom";
 import { settingsAtom } from "../state/settingsAtom";
 
@@ -76,6 +77,8 @@ export function useReader() {
         background: currentSettings.background,
         spreadOffset: false,
       });
+      // Kick off page preloading immediately without waiting on the SQLite progress write.
+      void preloadPages(response.comic.id, response.comic.pageCount, currentPage, currentSettings.preloadPages);
       const progressWriteId = ++progressWriteIdRef.current;
       let progressError: string | null = null;
       try {
@@ -90,7 +93,6 @@ export function useReader() {
       if (progressWriteIdRef.current === progressWriteId) {
         setError(progressError);
       }
-      void preloadPages(response.comic.id, response.comic.pageCount, currentPage, currentSettings.preloadPages);
     } catch (err) {
       if (openRequestIdRef.current !== requestId) return;
       setSession(null);
@@ -309,21 +311,24 @@ async function preloadPages(
   currentPage: number,
   preloadCount: number
 ) {
-  const candidates = new Set<number>();
+  if (preloadCount <= 0) return;
+  // Prioritize forward pages (+1, +2, ...) before backward pages (-1, -2, ...).
+  const ordered: number[] = [];
   for (let i = 1; i <= preloadCount; i++) {
-    candidates.add(currentPage + i);
-    candidates.add(currentPage - i);
+    if (currentPage + i < pageCount) ordered.push(currentPage + i);
+  }
+  for (let i = 1; i <= preloadCount; i++) {
+    if (currentPage - i >= 0) ordered.push(currentPage - i);
   }
 
   await Promise.all(
-    [...candidates]
-      .filter((idx) => idx >= 0 && idx < pageCount)
-      .map(async (idx) => {
-        try {
-          await getPageImage(comicId, idx);
-        } catch {
-          // ignore preload failures
-        }
-      })
+    ordered.map(async (idx) => {
+      try {
+        const url = await getPageImage(comicId, idx);
+        warmImageDecode(url);
+      } catch {
+        // ignore preload failures
+      }
+    })
   );
 }

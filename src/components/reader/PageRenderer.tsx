@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getPageImage } from "../../services/reader";
+import { getCachedPageUrl } from "../../lib/imageCache";
 import { cn, formatError } from "../../lib/utils";
 import { RotateCw } from "lucide-react";
 
@@ -20,9 +21,10 @@ export function PageRenderer({
   lazy = false,
   webtoon = false,
 }: PageRendererProps) {
-  const [src, setSrc] = useState<string | null>(null);
+  const cachedInitial = !lazy ? getCachedPageUrl(comicId, pageIndex) : null;
+  const [src, setSrc] = useState<string | null>(cachedInitial);
   const [error, setError] = useState<string | null>(null);
-  const [shouldLoad, setShouldLoad] = useState(!lazy);
+  const [shouldLoad, setShouldLoad] = useState(!lazy || Boolean(cachedInitial));
   const [retryVersion, setRetryVersion] = useState(0);
   const [baseSize, setBaseSize] = useState<{ width: number; height: number } | null>(null);
   const placeholderRef = useRef<HTMLDivElement | null>(null);
@@ -53,6 +55,12 @@ export function PageRenderer({
   useEffect(() => {
     if (!shouldLoad) return;
     let cancelled = false;
+    const hit = retryVersion === 0 ? getCachedPageUrl(comicId, pageIndex) : null;
+    if (hit) {
+      setSrc(hit);
+      setError(null);
+      return;
+    }
     setSrc(null);
     setError(null);
     setBaseSize(null);
@@ -184,6 +192,7 @@ export function PageRenderer({
       draggable={false}
       loading={lazy ? "lazy" : "eager"}
       decoding="async"
+      fetchPriority={lazy ? "low" : "high"}
     />
   );
 }

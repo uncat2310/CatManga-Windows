@@ -89,11 +89,12 @@ pub fn parsed_comic(
 }
 
 pub fn encode_jpeg(image: &image::DynamicImage) -> Result<Vec<u8>, AppError> {
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    image
-        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+    let mut bytes = Vec::with_capacity(32 * 1024);
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82);
+    encoder
+        .encode_image(image)
         .map_err(|error| AppError::Internal(error.to_string()))?;
-    Ok(bytes.into_inner())
+    Ok(bytes)
 }
 
 pub trait ComicParser {

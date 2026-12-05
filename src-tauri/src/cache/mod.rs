@@ -1,5 +1,6 @@
 use hashlink::LinkedHashMap;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard, Semaphore};
@@ -24,6 +25,7 @@ pub struct CacheState {
     images: Arc<Mutex<ImageCache>>,
     key_locks: Arc<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>>,
     decode_permits: Arc<Semaphore>,
+    disk_thumb_dir: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -55,15 +57,80 @@ impl Drop for CacheKeyLock {
 
 impl Default for CacheState {
     fn default() -> Self {
+        let permits = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(4, 8))
+            .unwrap_or(4);
         Self {
             images: Arc::new(Mutex::new(ImageCache::default())),
             key_locks: Arc::new(Mutex::new(HashMap::new())),
-            decode_permits: Arc::new(Semaphore::new(4)),
+            decode_permits: Arc::new(Semaphore::new(permits)),
+            disk_thumb_dir: None,
         }
     }
 }
 
 impl CacheState {
+    pub fn with_disk_thumb_dir(dir: PathBuf) -> Self {
+        let _ = std::fs::create_dir_all(&dir);
+        Self {
+            disk_thumb_dir: Some(dir),
+            ..Self::default()
+        }
+    }
+
+    pub fn read_disk_thumb(&self, comic_id: i64, size: u32) -> Option<CachedImage> {
+        let path = self.disk_thumb_path(comic_id, size)?;
+        let bytes = std::fs::read(path).ok()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        Some(CachedImage {
+            bytes: bytes.into(),
+            mime_type: "image/jpeg".to_string(),
+        })
+    }
+
+    pub fn write_disk_thumb(&self, comic_id: i64, size: u32, bytes: &[u8]) {
+        let Some(target) = self.disk_thumb_path(comic_id, size) else {
+            return;
+        };
+        let Some(dir) = target.parent() else {
+            return;
+        };
+        if std::fs::create_dir_all(dir).is_err() {
+            return;
+        }
+        let tmp = dir.join(format!("{comic_id}_{size}_{}.tmp", std::process::id()));
+        if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &target).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    pub fn clear_disk_thumbs(&self, comic_id: i64) {
+        let Some(dir) = &self.disk_thumb_dir else {
+            return;
+        };
+        let prefix = format!("{comic_id}_");
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name
+                .to_str()
+                .is_some_and(|s| s.starts_with(&prefix) && s.ends_with(".jpg"))
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    fn disk_thumb_path(&self, comic_id: i64, size: u32) -> Option<PathBuf> {
+        self.disk_thumb_dir
+            .as_ref()
+            .map(|dir| dir.join(format!("{comic_id}_{size}.jpg")))
+    }
+
     pub fn get(&self, key: &str) -> Result<Option<CachedImage>, String> {
         self.images
             .lock()
@@ -343,5 +410,20 @@ mod tests {
         assert_eq!(cache.key_locks.lock().expect("lock registry").len(), 1);
         drop(second);
         assert!(cache.key_locks.lock().expect("lock registry").is_empty());
+    }
+
+    #[test]
+    fn disk_thumb_cache_persists_and_clears_by_comic_id() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cache = CacheState::with_disk_thumb_dir(dir.path().join("thumbs"));
+        cache.write_disk_thumb(42, 300, b"fake-jpeg-bytes");
+        cache.write_disk_thumb(43, 300, b"other-jpeg-bytes");
+
+        let hit = cache.read_disk_thumb(42, 300).expect("disk thumb hit");
+        assert_eq!(&*hit.bytes, b"fake-jpeg-bytes");
+
+        cache.clear_disk_thumbs(42);
+        assert!(cache.read_disk_thumb(42, 300).is_none());
+        assert!(cache.read_disk_thumb(43, 300).is_some());
     }
 }

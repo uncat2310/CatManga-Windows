@@ -34,7 +34,10 @@ pub fn init_db(app_dir: PathBuf) -> Result<DbState, AppError> {
     let conn = Connection::open(db_path)?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
-         PRAGMA journal_mode = WAL;",
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA temp_store = MEMORY;
+         PRAGMA cache_size = -16000;",
     )?;
     migrations::run_migrations(&conn)?;
     Ok(Arc::new(Mutex::new(conn)))

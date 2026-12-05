@@ -105,12 +105,28 @@ async fn load_image(
     if cached()? {
         return Ok(url);
     }
+
+    // Fast path for cover thumbnails: serve from persistent disk cache without re-decoding.
+    if let Render::Thumb(size) = render {
+        let disk_cache = cache.clone();
+        let disk_hit =
+            tauri::async_runtime::spawn_blocking(move || disk_cache.read_disk_thumb(id, size))
+                .await
+                .ok()
+                .flatten();
+        if let Some(image) = disk_hit {
+            cache.insert(key, image).map_err(AppError::Internal)?;
+            return Ok(url);
+        }
+    }
+
     let source = get_page_source(db, id, index)?;
     let _permit = cache
         .decode_permits()
         .acquire_owned()
         .await
         .map_err(|e| AppError::Internal(format!("Image decoder unavailable: {e}")))?;
+    let disk_cache_for_write = cache.clone();
     let image = tauri::async_runtime::spawn_blocking(move || {
         let accessed = crate::bookmark::start_accessing_bookmark(
             source.bookmark_data.as_deref(),
@@ -125,7 +141,17 @@ async fn load_image(
                 let mime_type = infer_mime(&bytes);
                 (bytes, mime_type)
             }
-            Render::Thumb(size) | Render::PageThumb(_, size) => (
+            Render::Thumb(size) => {
+                let bytes = crate::commands::library::thumbnail_from_file(
+                    format,
+                    accessed.path(),
+                    &source.page_path,
+                    size,
+                )?;
+                disk_cache_for_write.write_disk_thumb(id, size, &bytes);
+                (bytes, "image/jpeg".to_string())
+            }
+            Render::PageThumb(_, size) => (
                 crate::commands::library::thumbnail_from_file(
                     format,
                     accessed.path(),

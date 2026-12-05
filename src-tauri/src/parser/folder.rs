@@ -50,13 +50,17 @@ impl ComicParser for FolderParser {
     }
 
     fn extract_page(path: &Path, page_path: &str) -> Result<Vec<u8>, AppError> {
+        use std::io::Read;
         let full = path.join(page_path);
-        if fs::metadata(&full)?.len() > MAX_PAGE_BYTES {
+        let mut file = fs::File::open(&full)?;
+        let len = file.metadata()?.len();
+        if len > MAX_PAGE_BYTES {
             return Err(AppError::Parse(format!(
                 "Page {page_path} exceeds the 64 MiB limit"
             )));
         }
-        let bytes = fs::read(&full)?;
+        let mut bytes = Vec::with_capacity(len as usize);
+        file.read_to_end(&mut bytes)?;
         Ok(bytes)
     }
 }

@@ -1,4 +1,5 @@
 import { formatError } from "../lib/utils";
+import { invalidateComicImageCache } from "../lib/imageCache";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -20,7 +21,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { LibraryScanProgress, LibraryStats } from "../types";
 
-const IMPORT_CONCURRENCY = 2;
+const IMPORT_CONCURRENCY = 4;
 const FOCUS_SYNC_COOLDOWN_MS = 30_000;
 
 export function useLibrary() {
@@ -325,6 +326,7 @@ export function useLibrary() {
       if (!accepted) return;
 
       await removeComic(id);
+      invalidateComicImageCache(id);
       setComics((current) => current.filter((comic) => comic.id !== id));
       void refreshStats();
     } catch (err) {

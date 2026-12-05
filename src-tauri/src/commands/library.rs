@@ -28,7 +28,7 @@ use tauri::{AppHandle, Emitter, State};
 const MAX_IMAGE_DIMENSION: u32 = 20_000;
 const MAX_IMAGE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 const FINGERPRINT_SAMPLE_BYTES: usize = 64 * 1024;
-const RESOURCE_PROBE_CONCURRENCY: usize = 4;
+const RESOURCE_PROBE_CONCURRENCY: usize = 8;
 
 #[derive(Default)]
 pub struct LibraryScanState {
@@ -117,6 +117,7 @@ pub(crate) async fn import_comic(
     let comic_id = insert_comic_with_pages(db, &new_comic, &pages, request.collection_id)?;
 
     if let Some((thumbnail_size, thumb)) = prepared_thumbnail {
+        cache.write_disk_thumb(comic_id, thumbnail_size, &thumb);
         let cache_key = format!("thumb:{}:{}", comic_id, thumbnail_size);
         let _ = cache.insert(
             cache_key,
@@ -290,6 +291,7 @@ async fn refresh_library_inner(
         .collect();
     let total = records.len();
     let mut completed = 0;
+    let mut last_emit = std::time::Instant::now();
     let _ = app.emit(
         "library-scan-progress",
         LibraryScanProgress { completed, total },
@@ -313,10 +315,13 @@ async fn refresh_library_inner(
             })?;
             apply_resource_probe(db, cache, probe).await?;
             completed += 1;
-            let _ = app.emit(
-                "library-scan-progress",
-                LibraryScanProgress { completed, total },
-            );
+            if completed == total || last_emit.elapsed() >= std::time::Duration::from_millis(100) {
+                last_emit = std::time::Instant::now();
+                let _ = app.emit(
+                    "library-scan-progress",
+                    LibraryScanProgress { completed, total },
+                );
+            }
         }
     }
     Ok(LibraryScanResult {
@@ -715,6 +720,7 @@ fn clear_comic_cache(cache: &CacheState, comic_id: i64) -> Result<(), AppError> 
     cache
         .clear_prefix(&format!("pthumb:{comic_id}:"))
         .map_err(AppError::Internal)?;
+    cache.clear_disk_thumbs(comic_id);
     Ok(())
 }
 
@@ -738,13 +744,16 @@ fn generate_thumbnail(bytes: &[u8], max_size: u32) -> Result<Vec<u8>, AppError> 
 fn thumbnail(img: image::DynamicImage, max_size: u32) -> Result<Vec<u8>, AppError> {
     use image::imageops::FilterType;
     let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return crate::parser::encode_jpeg(&img);
+    }
     let ratio = w as f32 / h as f32;
     let (nw, nh) = if w > h {
-        (max_size, (max_size as f32 / ratio) as u32)
+        (max_size, ((max_size as f32 / ratio) as u32).max(1))
     } else {
-        ((max_size as f32 * ratio) as u32, max_size)
+        (((max_size as f32 * ratio) as u32).max(1), max_size)
     };
-    crate::parser::encode_jpeg(&img.resize(nw, nh, FilterType::Lanczos3))
+    crate::parser::encode_jpeg(&img.resize(nw, nh, FilterType::CatmullRom))
 }
 
 pub fn validate_image(bytes: &[u8]) -> Result<(), AppError> {
@@ -811,6 +820,15 @@ fn collect_file_metadata(
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|duration| duration.as_nanos())
                 .unwrap_or_default();
+            let content_hash = if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("ComicInfo.xml"))
+            {
+                sampled_content_hash(&path, metadata.len())?
+            } else {
+                0
+            };
             out.push((
                 path.strip_prefix(root)
                     .unwrap_or(&path)
@@ -818,7 +836,7 @@ fn collect_file_metadata(
                     .to_string(),
                 metadata.len(),
                 modified,
-                sampled_content_hash(&path, metadata.len())?,
+                content_hash,
             ));
         }
     }

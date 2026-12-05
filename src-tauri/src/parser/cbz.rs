@@ -65,7 +65,7 @@ impl ComicParser for CbzParser {
                 "Page {page_path} exceeds the 64 MiB limit"
             )));
         }
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(entry.size() as usize);
         entry.read_to_end(&mut bytes)?;
         Ok(bytes)
     }
