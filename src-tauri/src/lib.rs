@@ -119,6 +119,7 @@ pub fn run() {
             reader::get_page_image,
             reader::get_thumbnail,
             reader::get_page_thumbnail,
+            reader::release_reader_cache,
             settings::get_settings,
             settings::save_settings,
             settings::backup_library,

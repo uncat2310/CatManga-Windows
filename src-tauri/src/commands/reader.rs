@@ -68,6 +68,17 @@ pub async fn get_page_thumbnail(
     .await
 }
 
+#[tauri::command]
+pub fn release_reader_cache(cache: State<'_, CacheState>, comic_id: i64) -> Result<(), AppError> {
+    cache
+        .clear_prefix(&format!("page:{comic_id}:"))
+        .map_err(AppError::Internal)?;
+    cache
+        .clear_prefix(&format!("pthumb:{comic_id}:"))
+        .map_err(AppError::Internal)?;
+    Ok(())
+}
+
 async fn load_image(
     db: &DbState,
     cache: &CacheState,

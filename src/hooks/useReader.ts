@@ -5,7 +5,8 @@ import { useAtom } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { getComic, updateReadingProgress } from "../services/library";
 import { getPageImage } from "../services/reader";
-import { warmImageDecode } from "../lib/imageCache";
+import { releaseComicPageCache, warmImageDecode } from "../lib/imageCache";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { readerErrorAtom, readerLoadingAtom, readerSessionAtom, readerUiVisibleAtom } from "../state/readerAtom";
 import { settingsAtom } from "../state/settingsAtom";
 
@@ -23,6 +24,7 @@ export function useReader() {
   const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingProgressRef = useRef<{ comicId: number; page: number } | null>(null);
   const currentPageRef = useRef(0);
+  const activeComicIdRef = useRef<number | null>(null);
   const openRequestIdRef = useRef(0);
   const progressWriteIdRef = useRef(0);
 
@@ -67,6 +69,7 @@ export function useReader() {
         ? doubleSpreadStart(savedPage, false)
         : savedPage;
       currentPageRef.current = currentPage;
+      activeComicIdRef.current = response.comic.id;
       setSession({
         comic: response.comic,
         currentPage,
@@ -118,6 +121,14 @@ export function useReader() {
       void orderedProgress.set(pending.comicId, pending.page).catch(() => {
         // The reader is already closing, so there is no mounted UI to report this error to.
       });
+    }
+    const closingComicId = activeComicIdRef.current;
+    activeComicIdRef.current = null;
+    if (closingComicId !== null) {
+      releaseComicPageCache(closingComicId);
+      if (isTauri()) {
+        void invoke("release_reader_cache", { comicId: closingComicId }).catch(() => {});
+      }
     }
     setError(null);
     setLoading(false);

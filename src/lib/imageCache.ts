@@ -67,6 +67,17 @@ export function warmImageDecode(url: string) {
   }
 }
 
+export function releaseComicPageCache(comicId: number) {
+  const prefix = `${comicId}:`;
+  for (const [key, url] of [...pageUrlCache.entries()]) {
+    if (key.startsWith(prefix)) {
+      pageUrlCache.delete(key);
+      decodedImages.delete(url);
+    }
+  }
+  decodedImages.clear();
+}
+
 export function invalidateComicImageCache(comicId: number) {
   const prefix = `${comicId}:`;
   for (const [key, url] of [...pageUrlCache.entries()]) {
