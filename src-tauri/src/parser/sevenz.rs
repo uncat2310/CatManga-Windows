@@ -5,9 +5,10 @@ use crate::{
     db::models::{NewComic, NewPage},
     error::AppError,
 };
+use std::path::Path;
+#[cfg(windows)]
 use std::{
     io::Read,
-    path::Path,
     process::{Command, Stdio},
 };
 pub struct SevenZip;
@@ -15,9 +16,9 @@ fn run(path: &Path, args: &[&str], limit: u64) -> Result<Vec<u8>, AppError> {
     #[cfg(not(windows))]
     {
         let _ = (path, args, limit);
-        return Err(AppError::UnsupportedFormat(
+        Err(AppError::UnsupportedFormat(
             "7Z requires Windows tar.exe in this build".into(),
-        ));
+        ))
     }
     #[cfg(windows)]
     {
