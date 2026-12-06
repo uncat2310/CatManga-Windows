@@ -25,7 +25,7 @@ impl ComicParser for CbzParser {
         for i in 0..archive.len() {
             let entry = archive.by_index(i)?;
             if entry.is_file() {
-                let name = entry.name().to_string();
+                let name = entry.name()?.into_owned();
                 if is_image_file(Path::new(&name)) {
                     if entry.size() > MAX_PAGE_BYTES {
                         return Err(AppError::Parse(format!(
@@ -74,12 +74,14 @@ impl ComicParser for CbzParser {
 fn read_comic_info(archive: &mut zip::ZipArchive<File>) -> Result<Option<Vec<u8>>, AppError> {
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        if entry.is_file()
-            && Path::new(entry.name())
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case("ComicInfo.xml"))
-        {
+        let is_comic_info = entry.is_file()
+            && entry.name().ok().is_some_and(|name| {
+                Path::new(name.as_ref())
+                    .file_name()
+                    .and_then(|file_name| file_name.to_str())
+                    .is_some_and(|file_name| file_name.eq_ignore_ascii_case("ComicInfo.xml"))
+            });
+        if is_comic_info {
             let mut bytes = Vec::new();
             entry.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
             return Ok(Some(bytes));
