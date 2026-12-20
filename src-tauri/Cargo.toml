@@ -4,6 +4,7 @@ version = "0.2.0"
 description = "A desktop manga/comic reader for macOS and Windows"
 authors = ["itsvic"]
 edition = "2021"
+license-file = "../LICENSE"
 
 [lib]
 name = "mangaviewer_lib"

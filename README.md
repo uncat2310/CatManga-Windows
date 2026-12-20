@@ -22,6 +22,8 @@ cargo build --release --locked --manifest-path src-tauri/Cargo.toml
 
 前端测试：`corepack pnpm test:frontend`。Rust 测试：`cargo test --locked --manifest-path src-tauri/Cargo.toml`。Windows 测试与性能实测分别见 [READER-QA.md](READER-QA.md) 和 [PERFORMANCE-R2.md](PERFORMANCE-R2.md)。
 
-## 致谢
+## 许可与致谢
+
+本仓库中由 uncat2310 原创的新增和修改部分采用 [MITNC-1.0](LICENSE)。
 
 基于 [MangaViewer](https://github.com/itsVicOC/mangaViewer) 修改，保留其 MIT 许可和作者署名。阅读工具栏使用 [Glisse](https://github.com/0kzh/glisse)。PDF 渲染使用 PDFium；其第三方许可随原始组件保留。
